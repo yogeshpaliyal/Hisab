@@ -50,3 +50,9 @@ recorded_at,tag,asset_id,asset_name,download_count
 2026-12-05T15:08:30+00:00,v0.1.1,836916619,update.json,3
 2026-12-05T15:08:30+00:00,latest-master,836951893,hisab-debug.apk,2
 2026-12-05T15:08:30+00:00,latest-master,836951894,update.json,1
+2026-12-05T15:17:15+00:00,v0.1.1,836916618,hisab-v0.1.1.aab,4
+2026-12-05T15:17:15+00:00,v0.1.1,836916616,hisab-v0.1.1.apk,3
+2026-12-05T15:17:15+00:00,v0.1.1,837013779,hisab-v0.1.1.ipa,0
+2026-12-05T15:17:15+00:00,v0.1.1,836916619,update.json,3
+2026-12-05T15:17:15+00:00,latest-master,837121037,hisab-debug.apk,0
+2026-12-05T15:17:15+00:00,latest-master,837121036,update.json,0
