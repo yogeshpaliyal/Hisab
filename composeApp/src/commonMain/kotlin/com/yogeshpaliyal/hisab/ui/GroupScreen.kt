@@ -82,7 +82,7 @@ private enum class GroupTab(val label: String) { Expenses("Expenses"), Balances(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?, onBack: () -> Unit) {
+fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?, onSettings: () -> Unit, onBack: () -> Unit) {
     val state by controller.state.collectAsState()
     val radios by app.radios.collectAsState()
     val radioActions = rememberRadioActions()
@@ -141,6 +141,10 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
                                     onClick = { menuOpen = false; updater.check(false); tab = GroupTab.Expenses },
                                 )
                             }
+                            DropdownMenuItem(
+                                text = { Text("Settings") },
+                                onClick = { menuOpen = false; onSettings() },
+                            )
                             DropdownMenuItem(
                                 text = { Text("All groups") },
                                 onClick = { menuOpen = false; onBack() },
