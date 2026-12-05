@@ -1,6 +1,13 @@
 package com.yogeshpaliyal.hisab.ui
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.Canvas
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -197,3 +204,22 @@ fun RowScope.TwoLines(title: String, subtitle: String?) {
 
 @Composable
 fun HSpace(width: Dp) = Spacer(Modifier.width(width))
+
+/** The Hisab mark: a coin cut into three by an equals sign (same geometry as the app icon). */
+@Composable
+fun HisabMark(size: Dp, coin: Color = Color(0xFF89F8C7), tile: Color? = Color(0xFF0F2F24), modifier: Modifier = Modifier) {
+    Canvas(modifier.size(size)) {
+        val u = this.size.minDimension / 100f
+        if (tile != null) {
+            drawRoundRect(tile, cornerRadius = CornerRadius(23 * u, 23 * u))
+        }
+        val coinPath = Path().apply {
+            addOval(Rect(19 * u, 19 * u, 81 * u, 81 * u))
+        }
+        clipPath(coinPath) {
+            drawRect(coin, topLeft = Offset(0f, 0f), size = Size(100 * u, 40.5f * u))
+            drawRect(coin, topLeft = Offset(0f, 47f * u), size = Size(100 * u, 6f * u))
+            drawRect(coin, topLeft = Offset(0f, 59.5f * u), size = Size(100 * u, 40.5f * u))
+        }
+    }
+}

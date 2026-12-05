@@ -95,20 +95,13 @@ fun HisabRoot(app: HisabApp) = HisabTheme {
 private fun NameScreen(suggested: String, onDone: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
     Box(Modifier.fillMaxSize()) {
-        // Decorative shapes.
-        Box(
-            Modifier.size(260.dp).offset(x = 180.dp, y = (-60).dp).clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
-        )
-        Box(
-            Modifier.size(140.dp).offset(x = (-40).dp, y = 160.dp).clip(RoundedCornerShape(44.dp))
-                .background(MaterialTheme.colorScheme.tertiaryContainer),
-        )
         Column(
             Modifier.fillMaxSize().safeDrawingPadding().padding(28.dp),
             verticalArrangement = Arrangement.Bottom,
         ) {
-            Text("Hisab", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
+            HisabMark(size = 96.dp)
+            Spacer(Modifier.height(24.dp))
+            Text("Hisab", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.onSurface)
             Spacer(Modifier.height(12.dp))
             Text(
                 "Split expenses with your roommates. Everything stays on your phones and syncs directly, over Wi-Fi or Bluetooth. No account, no server.",

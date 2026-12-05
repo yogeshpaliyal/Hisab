@@ -1,0 +1,4 @@
+<resources>
+    <!-- Debug builds get a warm background so they're easy to tell apart from the release app. -->
+    <color name="ic_launcher_background">#6A3800</color>
+</resources>

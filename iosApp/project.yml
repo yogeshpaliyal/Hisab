@@ -16,6 +16,7 @@ targets:
         PRODUCT_NAME: Hisab
         PRODUCT_BUNDLE_IDENTIFIER: com.yogeshpaliyal.hisab
         INFOPLIST_FILE: iosApp/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         # Bumped by the "Release" GitHub workflow together with the Android version.
         MARKETING_VERSION: "0.1.0"
         CURRENT_PROJECT_VERSION: "1"

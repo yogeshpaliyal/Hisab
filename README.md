@@ -1,3 +1,5 @@
+<img src="docs/logo.svg" width="96" alt="Hisab logo: a coin cut into three by an equals sign">
+
 # Hisab
 
 Share expenses with your roommates, with no account and no server. Everyone's phone keeps its own copy, and phones sync directly with each other over your Wi-Fi.
