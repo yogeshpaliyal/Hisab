@@ -77,7 +77,7 @@ Release signing needs these repository secrets: `HISAB_KEYSTORE_BASE64`, `HISAB_
 
 ## Roadmap
 
-- Scan the invite QR with the camera (today: copy and paste the code)
+- Scan the invite QR on iPhone (Android scans it in Join group)
 - Material 3 Expressive components (MaterialExpressiveTheme, ButtonGroup…) once they are stable in Compose Multiplatform; the UI already follows the style with stable APIs
 - Nearby Connections on iOS too (Google ships an iOS SDK), so iPhones can sync without Wi-Fi
 - Keep the group key in the Android Keystore and iOS Keychain

@@ -4,6 +4,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -137,5 +142,68 @@ fun ImportOutcomeDialog(result: Result<ImportResult>, onDismiss: () -> Unit, onO
             else Button(onClick = onDismiss) { Text("OK") }
         },
         dismissButton = { if (ok != null) TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+/** Join a roommate's group: scan the QR on their Sync tab, or paste the invite code. */
+@Composable
+fun JoinDialog(app: HisabApp, onDismiss: () -> Unit, onJoined: (groupId: String) -> Unit) {
+    var code by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    fun join(text: String) {
+        busy = true
+        scope.launch {
+            app.importShared(text).fold(
+                onSuccess = { onJoined(it.groupId) },
+                onFailure = { error = it.message ?: "Couldn't join" },
+            )
+            busy = false
+        }
+    }
+
+    val scan = rememberQrScanner(onScanned = ::join, onError = { error = it })
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text("Join a group", style = MaterialTheme.typography.headlineSmall) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    "On a roommate's phone, open the group and go to Sync. Scan the QR code there, or paste the invite code they sent you.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (scan != null) {
+                    Button(
+                        onClick = scan,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        shape = MaterialTheme.shapes.large,
+                    ) {
+                        Icon(Icons.Default.Search, null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("Scan QR code", style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it; error = null },
+                    label = { Text(if (scan != null) "…or paste the invite code" else "Invite code") },
+                    placeholder = { Text("hisab:…") },
+                    isError = error != null,
+                    supportingText = error?.let { { Text(it) } },
+                    maxLines = 3,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            FilledTonalButton(onClick = { join(code) }, enabled = code.isNotBlank() && !busy) { Text("Join") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }

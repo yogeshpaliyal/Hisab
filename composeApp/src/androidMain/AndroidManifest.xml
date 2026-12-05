@@ -65,6 +65,11 @@
             </intent-filter>
         </activity>
 
+        <!-- Download Google's QR scanner UI with the app, so "Scan QR code" works offline. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="barcode_ui" />
+
         <provider
             android:name=".HisabFileProvider"
             android:authorities="${applicationId}.files"

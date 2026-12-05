@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -62,9 +63,11 @@ import kotlinx.coroutines.launch
 @Composable
 fun HisabRoot(app: HisabApp) = HisabTheme {
     val device by app.device.collectAsState()
-    var openGroupId by remember { mutableStateOf<String?>(null) }
+    // Reopen the last group on launch; the back arrow still leads to the list of groups.
+    var openGroupId by remember { mutableStateOf(app.lastOpenedGroupId) }
     val groups by app.groups.collectAsState()
     val open = groups.firstOrNull { it.groupId == openGroupId }
+    LaunchedEffect(open?.groupId) { open?.let { app.setLastOpened(it.groupId) } }
 
     val screen = when {
         device == null -> "name"
@@ -246,22 +249,10 @@ private fun GroupListScreen(app: HisabApp, groups: List<GroupInfo>, onOpen: (Gro
         )
     }
     if (joining) {
-        val scope = rememberCoroutineScope()
-        TextInputDialog(
-            title = "Join a group",
-            label = "Invite code",
-            placeholder = "hisab:…",
-            confirm = "Join",
-            supporting = "On a roommate's phone, open the group, go to Sync and tap Copy invite code. Send it to yourself and paste it here.",
-            onDismiss = { joining = false },
-            onConfirmSuspend = { code ->
-                app.joinGroup(code).fold(
-                    onSuccess = { onOpen(it); joining = false; null },
-                    onFailure = { it.message ?: "Couldn't join" },
-                )
-            },
-            scope = scope,
-        )
+        JoinDialog(app, onDismiss = { joining = false }, onJoined = { groupId ->
+            joining = false
+            app.groups.value.firstOrNull { it.groupId == groupId }?.let(onOpen)
+        })
     }
 }
 

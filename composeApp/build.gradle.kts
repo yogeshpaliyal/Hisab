@@ -46,6 +46,7 @@ kotlin {
             implementation(libs.androidx.core.ktx)
             implementation(libs.kotlinx.coroutines.android)
             implementation(libs.play.services.nearby)
+            implementation(libs.play.services.code.scanner)
             implementation(compose.preview)
         }
     }

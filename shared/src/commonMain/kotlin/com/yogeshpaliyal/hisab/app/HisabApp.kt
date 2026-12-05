@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
 import okio.FileSystem
 import okio.Path.Companion.toPath
 import kotlin.time.Clock
@@ -59,6 +60,16 @@ class HisabApp(private val deps: PlatformDeps) {
     val groups: StateFlow<List<GroupInfo>> = _groups
 
     val defaultName: String get() = deps.defaultName
+
+    /** The group that was open last, so the app reopens it on launch. */
+    var lastOpenedGroupId: String? = readJson("last-group.json", String.serializer())
+        private set
+
+    fun setLastOpened(groupId: String) {
+        if (groupId == lastOpenedGroupId) return
+        lastOpenedGroupId = groupId
+        writeJson("last-group.json", String.serializer(), groupId)
+    }
 
     fun setMyName(name: String) {
         val trimmed = name.trim()
