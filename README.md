@@ -1,0 +1,86 @@
+# Hisab
+
+Share expenses with your roommates, with no account and no server. Everyone's phone keeps its own copy, and phones sync directly with each other over your Wi-Fi.
+
+Android and iPhone, built with Kotlin Multiplatform and Compose Multiplatform.
+
+## What it does
+
+- **Groups** for a flat, a trip or anything shared. Invite roommates with a QR code or invite code.
+- **Expenses** split equally, by exact amounts, by percentage or by shares. All amounts are kept in whole paise, so totals always add up.
+- **Balances and settle-up**: who owes whom, and the fewest payments that clear everything. Tap *Mark paid* once the money moves.
+- **Offline-first sync**: phones in the same group find each other on the Wi-Fi (mDNS/Bonjour) and swap changes when the app is open. Android and iPhone sync with each other.
+
+## How sync works
+
+Every change (add, edit, delete, payment) is saved as an **event** that never changes. Each phone numbers its own events 1, 2, 3… When two phones meet:
+
+1. Each sends a short summary of what it has, e.g. "A up to 5, B up to 2".
+2. Each sends back only the events the other is missing, **including events written by other phones**.
+3. Balances are recomputed from the full event list.
+
+So if A adds an expense, then A meets B, A leaves, and B meets C, C gets A's expense through B. Phones that hold the same events always show the same balances, in whatever order the events arrived.
+
+- **Ordering** uses a hybrid logical clock, so an edit made after seeing an event always sorts after it, even if a phone's clock is wrong.
+- **Conflicts**: if two people edit the same expense offline, the later edit wins on every phone, and the expense shows who edited it last. A delete beats any edit.
+- **Privacy**: every sync message is encrypted with the group's key (AES-256-GCM), which only travels inside the invite. Other devices on the Wi-Fi can't read the data or slip in fake expenses.
+
+The protocol and all the money logic live in `shared/` and are covered by tests (`SyncTest`, `MoneyTest`), including the A → B → C case, concurrent edits, wrong phone clocks, duplicate and out-of-order delivery, and large logs.
+
+## Project layout
+
+```
+shared/          Kotlin Multiplatform library, used by both apps
+  core/          events, hybrid clock, splits, ledger (balances), settle-up, Replica
+  sync/          sync protocol (SyncSession), wire format and invites, TCP transport (ktor-network)
+  storage/       append-only JSON-lines event log per group (okio)
+  app/           HisabApp (groups, identity) and GroupController (state + sync loop)
+  platform/      interfaces each OS implements: discovery, crypto
+composeApp/      Compose Multiplatform UI (common), Android entry point, NSD and AES-GCM for Android
+iosApp/          SwiftUI host, Bonjour discovery and CryptoKit for iOS, XcodeGen project spec
+```
+
+## Build
+
+Requires JDK 17.
+
+```bash
+./gradlew :shared:jvmTest                 # shared tests, fast, no emulator
+./gradlew :composeApp:installDebug         # Android, installs as "Hisab Debug"
+```
+
+iOS (on a Mac with Xcode):
+
+```bash
+brew install xcodegen
+cd iosApp && xcodegen && open iosApp.xcodeproj
+```
+
+Pick your team under *Signing & Capabilities* and run. The Kotlin framework is built automatically by a build phase. Syncing needs two real devices on the same Wi-Fi; on first launch iOS asks for Local Network access.
+
+## Releases
+
+Same setup as [Halo](https://github.com/yogeshpaliyal/Halo):
+
+- **CI** (`ci.yml`): shared tests plus Android build on Linux, and iOS simulator tests plus the Xcode build on macOS, for every PR and push.
+- **Latest master** (`latest-master.yml`): every push to `main` that touches the app publishes a debug APK to the *Latest master* pre-release.
+- **Release** (`release.yml`): run it from the Actions tab and pick patch, minor or major. It bumps the Android and iOS versions, builds a signed APK and AAB, tags the commit, publishes the GitHub release and announces it.
+- **Stats** (`stats.yml`): daily download and traffic snapshot to the `stats` branch.
+
+Release signing needs these repository secrets: `HISAB_KEYSTORE_BASE64`, `HISAB_KEYSTORE_PASSWORD`, `HISAB_KEY_ALIAS`, `HISAB_KEY_PASSWORD`. Announcements optionally use `TELEGRAM_*`, `BLUESKY_*` and `MASTODON_*`, as in Halo.
+
+## Roadmap
+
+- Scan the invite QR with the camera (today: copy and paste the code)
+- Google Nearby Connections, to sync with no Wi-Fi router
+- Keep the group key in the Android Keystore and iOS Keychain
+- UPI "Pay" button on settle-up suggestions
+- Categories, monthly summary, CSV export
+
+## Privacy
+
+See [PRIVACY.md](PRIVACY.md). In short: no account, no server, no analytics.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

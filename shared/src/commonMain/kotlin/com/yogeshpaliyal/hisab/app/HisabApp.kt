@@ -1,0 +1,123 @@
+package com.yogeshpaliyal.hisab.app
+
+import com.yogeshpaliyal.hisab.core.Replica
+import com.yogeshpaliyal.hisab.core.randomId
+import com.yogeshpaliyal.hisab.platform.PlatformDeps
+import com.yogeshpaliyal.hisab.storage.FileEventStore
+import com.yogeshpaliyal.hisab.sync.Invites
+import com.yogeshpaliyal.hisab.sync.Wire
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import okio.FileSystem
+import okio.Path.Companion.toPath
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
+
+@Serializable
+data class DeviceIdentity(val id: String, val name: String)
+
+@Serializable
+data class GroupInfo(
+    val groupId: String,
+    val name: String,
+    /** Group key, base64. Anyone with it can read and add to the group: share only by QR/code. */
+    val key: String,
+    val joinedAtMillis: Long,
+)
+
+/**
+ * App-wide state: who I am on this phone, which groups I'm in, and one [GroupController]
+ * per open group. Files live under `<dataDir>/hisab/`:
+ *   device.json, groups.json, groups/<groupId>/events.jsonl
+ */
+class HisabApp(private val deps: PlatformDeps) {
+    // One thread's worth of parallelism: app state is only touched from here, and all the
+    // network work is suspending, so this never blocks.
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val appDispatcher = Dispatchers.Default.limitedParallelism(1)
+    private val scope = CoroutineScope(SupervisorJob() + appDispatcher)
+    private val fs = FileSystem.SYSTEM
+    private val root = deps.dataDir.toPath() / "hisab"
+    private val controllers = mutableMapOf<String, GroupController>()
+
+    @OptIn(ExperimentalTime::class)
+    fun now(): Long = Clock.System.now().toEpochMilliseconds()
+
+    private val _device = MutableStateFlow(readJson("device.json", DeviceIdentity.serializer()))
+    /** Null until the person has entered their name once. */
+    val device: StateFlow<DeviceIdentity?> = _device
+
+    private val _groups = MutableStateFlow(readJson("groups.json", ListSerializer(GroupInfo.serializer())) ?: emptyList())
+    val groups: StateFlow<List<GroupInfo>> = _groups
+
+    val defaultName: String get() = deps.defaultName
+
+    fun setMyName(name: String) {
+        val trimmed = name.trim()
+        require(trimmed.isNotEmpty()) { "Enter your name" }
+        val updated = _device.value?.copy(name = trimmed) ?: DeviceIdentity(randomId(), trimmed)
+        writeJson("device.json", DeviceIdentity.serializer(), updated)
+        _device.value = updated
+    }
+
+    fun createGroup(name: String): GroupInfo {
+        val me = requireNotNull(_device.value) { "Set your name first" }
+        val info = GroupInfo(randomId(), name.trim().ifEmpty { "Our flat" }, deps.crypto.newKey(), now())
+        saveGroup(info)
+        val store = FileEventStore.open(eventsFile(info.groupId), fs)
+        Replica(me.id, store, ::now).createGroup(info.groupId, info.name, me.name)
+        return info
+    }
+
+    /** Joins from a scanned or pasted invite. The group's history arrives on the first sync. */
+    suspend fun joinGroup(code: String): Result<GroupInfo> {
+        val me = _device.value ?: return Result.failure(IllegalStateException("Set your name first"))
+        val invite = Invites.decode(code) ?: return Result.failure(IllegalArgumentException("That doesn't look like a Hisab invite"))
+        _groups.value.firstOrNull { it.groupId == invite.groupId }?.let { return Result.success(it) }
+        val info = GroupInfo(invite.groupId, invite.name, invite.key, now())
+        saveGroup(info)
+        controller(info).announceName(me.name)
+        return Result.success(info)
+    }
+
+    fun controller(info: GroupInfo): GroupController = controllers.getOrPut(info.groupId) {
+        GroupController(
+            scope = scope,
+            dispatcher = appDispatcher,
+            info = info,
+            me = { requireNotNull(_device.value) },
+            store = FileEventStore.open(eventsFile(info.groupId), fs),
+            cipher = deps.crypto.cipher(info.key),
+            discovery = deps.discovery,
+            now = ::now,
+        )
+    }
+
+    private fun saveGroup(info: GroupInfo) {
+        val updated = _groups.value.filter { it.groupId != info.groupId } + info
+        writeJson("groups.json", ListSerializer(GroupInfo.serializer()), updated)
+        _groups.value = updated
+    }
+
+    private fun eventsFile(groupId: String) = root / "groups" / groupId / "events.jsonl"
+
+    private fun <T> readJson(name: String, serializer: KSerializer<T>): T? {
+        val file = root / name
+        if (!fs.exists(file)) return null
+        return runCatching { Wire.json.decodeFromString(serializer, fs.read(file) { readUtf8() }) }.getOrNull()
+    }
+
+    private fun <T> writeJson(name: String, serializer: KSerializer<T>, value: T) {
+        fs.createDirectories(root)
+        val tmp = root / "$name.tmp"
+        fs.write(tmp) { writeUtf8(Wire.json.encodeToString(serializer, value)) }
+        fs.atomicMove(tmp, root / name)
+    }
+}

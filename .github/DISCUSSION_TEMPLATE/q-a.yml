@@ -1,0 +1,17 @@
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask anything about using Hisab. For something clearly broken, an [issue](https://github.com/yogeshpaliyal/Hisab/issues/new) is better.
+  - type: textarea
+    id: question
+    attributes:
+      label: Your question
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Hisab version and phone (optional)
+      placeholder: "e.g. Hisab 0.1.0, Pixel 9 (Android 16) or iPhone 15 (iOS 18)"

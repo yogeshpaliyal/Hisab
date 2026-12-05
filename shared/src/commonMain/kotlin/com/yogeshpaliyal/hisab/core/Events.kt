@@ -1,0 +1,67 @@
+package com.yogeshpaliyal.hisab.core
+
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+
+/**
+ * One immutable entry in a group's log. Events are never changed or removed;
+ * edits and deletes are new events.
+ *
+ * (author, seq) is unique and gap-free per author: a device's events are numbered 1, 2, 3…
+ * That is what makes the version vector ("I have A up to 5, B up to 2") enough to know
+ * exactly which events a peer is missing.
+ */
+@Serializable
+data class Envelope(
+    val id: String,
+    val author: String,
+    val seq: Long,
+    val hlc: Hlc,
+    val payload: Payload,
+)
+
+@Serializable
+sealed interface Payload {
+    @Serializable
+    @SerialName("group_created")
+    data class GroupCreated(val groupId: String, val name: String, val currency: String = "INR") : Payload
+
+    /** Also used to rename: the latest MemberJoined for a memberId wins. */
+    @Serializable
+    @SerialName("member_joined")
+    data class MemberJoined(val memberId: String, val name: String) : Payload
+
+    @Serializable
+    @SerialName("expense_added")
+    data class ExpenseAdded(val expenseId: String, val expense: ExpenseData) : Payload
+
+    /** Full replacement of the expense; the latest edit (by HLC) wins. */
+    @Serializable
+    @SerialName("expense_edited")
+    data class ExpenseEdited(val expenseId: String, val expense: ExpenseData) : Payload
+
+    /** Deletes are final: a delete beats any edit, before or after it. */
+    @Serializable
+    @SerialName("expense_deleted")
+    data class ExpenseDeleted(val expenseId: String) : Payload
+
+    /** "from paid to" outside the app (cash/UPI), recorded so balances move. */
+    @Serializable
+    @SerialName("settlement_recorded")
+    data class SettlementRecorded(
+        val settlementId: String,
+        val from: String,
+        val to: String,
+        val amount: Paise,
+        val note: String = "",
+    ) : Payload
+}
+
+@Serializable
+data class ExpenseData(
+    val description: String,
+    val amount: Paise,
+    val paidBy: String,
+    val split: Split,
+    val spentAtMillis: Long,
+)
