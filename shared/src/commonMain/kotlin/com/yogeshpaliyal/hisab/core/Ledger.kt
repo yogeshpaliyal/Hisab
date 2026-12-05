@@ -83,8 +83,9 @@ object Ledger {
 
         for (e in events.sortedBy { it.hlc }) {
             when (val p = e.payload) {
-                is Payload.GroupCreated -> if (groupId == null) {
-                    groupId = p.groupId; groupName = p.name; currency = p.currency
+                is Payload.GroupCreated -> when {
+                    groupId == null -> { groupId = p.groupId; groupName = p.name; currency = p.currency }
+                    p.groupId == groupId -> groupName = p.name // a rename: latest wins
                 }
                 is Payload.MemberJoined -> members[p.memberId] = Member(p.memberId, p.name)
                 is Payload.ExpenseAdded -> if (p.expenseId !in expenses) {

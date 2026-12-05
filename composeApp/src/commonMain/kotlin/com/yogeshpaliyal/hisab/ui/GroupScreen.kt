@@ -102,6 +102,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
     var reporting by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var renamingGroup by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val sharing = rememberFileSharing(onPicked = {})
@@ -143,6 +144,10 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
                     Box {
                         IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "More") }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Rename group") },
+                                onClick = { menuOpen = false; renamingGroup = true },
+                            )
                             DropdownMenuItem(
                                 text = { Text("Report") },
                                 onClick = { menuOpen = false; reporting = true },
@@ -225,6 +230,19 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
 
     if (renaming) {
         RenameMeDialog(app, onDismiss = { renaming = false })
+    }
+    if (renamingGroup) {
+        TextInputDialog(
+            title = "Rename group",
+            label = "Group name",
+            placeholder = "Flat 302",
+            confirm = "Rename",
+            initial = state.ledger.groupName ?: state.info.name,
+            supporting = "Changes the name for everyone in the group after their next sync.",
+            onDismiss = { renamingGroup = false },
+            onConfirmSuspend = { name -> controller.renameGroup(name).also { if (it == null) renamingGroup = false } },
+            scope = scope,
+        )
     }
     if (reporting) {
         ReportSheet(state, nowMillis = app.now(), onDismiss = { reporting = false })

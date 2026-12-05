@@ -161,6 +161,7 @@ class GroupController internal constructor(
     suspend fun revertPayment(id: String): String? = change { replica.revertSettlement(id) }
     suspend fun restorePayment(id: String): String? = change { replica.restoreSettlement(id) }
     suspend fun announceName(name: String): String? = change { replica.setMyName(name) }
+    suspend fun renameGroup(name: String): String? = change { replica.renameGroup(name) }
 
     // ---- share / import (for roommates who aren't nearby) --------------------------------------
 
