@@ -63,7 +63,8 @@ fun ExpenseEditor(
     onRestore: (suspend () -> String?)? = null,
 ) {
     val members = remember(ledger.members) { ledger.members.values.sortedBy { it.name.lowercase() } }
-    val data = existing?.data
+    // Linked guests show as the members they turned out to be.
+    val data = existing?.data?.let(ledger::resolved)
     var description by remember { mutableStateOf(data?.description ?: "") }
     var amount by remember { mutableStateOf(data?.amount?.let { Money.format(it).removePrefix("₹").replace(",", "") } ?: "") }
     var paidBy by remember { mutableStateOf(data?.paidBy ?: myId) }

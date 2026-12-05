@@ -60,6 +60,15 @@ object Changes {
                     lines += "${name(p.from)} paid ${name(p.to)} ${Money.format(p.amount)}" +
                         if (e.by != p.from) " (recorded by $who)" else ""
                 }
+                is Payload.GuestAdded -> if (!mine) {
+                    if (p.guestId in before.everyone) lines += "${name(e.by)} renamed ${before.everyone[p.guestId]?.name} to ${p.name}"
+                    else lines += "${name(e.by)} added ${p.name} (no app)"
+                }
+                is Payload.GuestRemoved -> if (!mine) lines += "${name(e.by)} removed ${before.everyone[p.guestId]?.name ?: "a guest"}"
+                is Payload.GuestClaimed -> if (!mine && after.links[p.guestId]?.memberId == p.memberId) {
+                    lines += "${name(p.memberId)} is ${after.everyone[p.guestId]?.name}, added earlier: their expenses are now theirs"
+                }
+                is Payload.GuestUnclaimed -> if (!mine) lines += "${name(e.by)} unlinked ${after.everyone[p.guestId]?.name} from ${before.links[p.guestId]?.let { name(it.memberId) } ?: "a member"}"
                 is Payload.MemberJoined -> if (!mine && p.memberId !in before.members) {
                     lines += "${p.name} joined"
                 }

@@ -126,6 +126,8 @@ data class SyncBundle(
     val fromName: String,
     val createdAtMillis: Long,
     val events: List<com.yogeshpaliyal.hisab.core.Envelope>,
+    /** The sync version of the app that made it (files from before version 4 don't say). */
+    val protocol: Int = 3,
 )
 
 object SyncBundles {

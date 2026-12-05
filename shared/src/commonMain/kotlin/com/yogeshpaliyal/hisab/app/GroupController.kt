@@ -1,9 +1,13 @@
 package com.yogeshpaliyal.hisab.app
 
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.int
 import com.yogeshpaliyal.hisab.core.Changes
 import com.yogeshpaliyal.hisab.core.Envelope
 import com.yogeshpaliyal.hisab.core.ExpenseData
 import com.yogeshpaliyal.hisab.core.LedgerState
+import com.yogeshpaliyal.hisab.core.Member
 import com.yogeshpaliyal.hisab.core.Paise
 import com.yogeshpaliyal.hisab.core.Replica
 import com.yogeshpaliyal.hisab.platform.ChangeNotifier
@@ -20,6 +24,7 @@ import com.yogeshpaliyal.hisab.sync.Invites
 import com.yogeshpaliyal.hisab.sync.LanSyncServer
 import com.yogeshpaliyal.hisab.sync.LanTransport
 import com.yogeshpaliyal.hisab.sync.MessageChannel
+import com.yogeshpaliyal.hisab.sync.PROTOCOL_VERSION
 import com.yogeshpaliyal.hisab.sync.SyncBundle
 import com.yogeshpaliyal.hisab.sync.SyncBundles
 import com.yogeshpaliyal.hisab.sync.SyncRunner
@@ -57,6 +62,8 @@ data class PeerStatus(
     val seenVia: Set<Via>,
     /** How the phone can be reached right now; empty = not nearby. */
     val viaNow: Set<Via> = emptySet(),
+    /** Their Hisab is older than this one, so they can't sync until they update. */
+    val outdated: Boolean = false,
 ) {
     val nearbyNow: Boolean get() = viaNow.isNotEmpty()
 }
@@ -77,6 +84,8 @@ data class GroupUiState(
     val syncingNow: Boolean = false,
     /** This phone can sync over Nearby (Bluetooth); false on iPhone for now. */
     val nearbySupported: Boolean = true,
+    /** People added without the app before I joined: "Are you one of these?" (empty = don't ask). */
+    val askWhoAmI: List<Member> = emptyList(),
 )
 
 /**
@@ -108,6 +117,10 @@ class GroupController internal constructor(
     /** True while this group is on screen with the app in front: no notification needed then. */
     private val isShowing: () -> Boolean,
     private val now: () -> Long,
+    /** A peer or a file had a newer sync version: this app needs updating. */
+    private val onNewerVersion: (protocol: Int) -> Unit = {},
+    private val isGuestPromptDismissed: () -> Boolean = { false },
+    private val onGuestPromptDismissed: () -> Unit = {},
 ) {
     private val lock = Mutex()
     private val replica = Replica(installId, store, now, memberId = me().id)
@@ -169,12 +182,25 @@ class GroupController internal constructor(
     suspend fun announceName(name: String): String? = change { replica.setMyName(name) }
     suspend fun renameGroup(name: String): String? = change { replica.renameGroup(name) }
 
+    // People without the app ("guests"), and linking one to yourself.
+    suspend fun addGuest(name: String): String? = change { replica.addGuest(name) }
+    suspend fun renameGuest(id: String, name: String): String? = change { replica.renameGuest(id, name) }
+    suspend fun removeGuest(id: String): String? = change { replica.removeGuest(id) }
+    suspend fun claimGuest(id: String): String? = change { replica.claimGuest(id) }.also { if (it == null) dismissGuestPrompt() }
+    suspend fun unclaimGuest(id: String): String? = change { replica.unclaimGuest(id) }
+
+    /** "Are you one of these?" was answered or dismissed for this group. */
+    fun dismissGuestPrompt() {
+        onGuestPromptDismissed()
+        reload()
+    }
+
     // ---- share / import (for roommates who aren't nearby) --------------------------------------
 
     /** The whole group, encrypted with its key, as text to save in a file and share. */
     suspend fun exportBundle(): String = withContext(dispatcher) {
         val events = lock.withLock { replica.store.all() }
-        val bundle = SyncBundle(info.groupId, me().id, me().name, now(), events)
+        val bundle = SyncBundle(info.groupId, me().id, me().name, now(), events, protocol = PROTOCOL_VERSION)
         SyncBundles.encode(info.groupId, cipher.seal(Wire.json.encodeToString(SyncBundle.serializer(), bundle)))
     }
 
@@ -189,8 +215,12 @@ class GroupController internal constructor(
         val plain = cipher.open(sealed)
             ?: return@withContext Result.failure(IllegalArgumentException("This file is for this group but couldn't be opened. Was it changed?"))
         val bundle = runCatching { Wire.json.decodeFromString(SyncBundle.serializer(), plain) }.getOrElse {
-            return@withContext Result.failure(IllegalArgumentException("This file is from a newer version of Hisab"))
+            // Most likely it has kinds of changes this version doesn't know yet.
+            val theirs = runCatching { Wire.json.parseToJsonElement(plain).jsonObject["protocol"]?.jsonPrimitive?.int }.getOrNull()
+            onNewerVersion(maxOf(theirs ?: 0, PROTOCOL_VERSION + 1))
+            return@withContext Result.failure(IllegalArgumentException("This file is from a newer version of Hisab. Update Hisab, then open it again."))
         }
+        if (bundle.protocol > PROTOCOL_VERSION) onNewerVersion(bundle.protocol)
         if (bundle.groupId != info.groupId) return@withContext Result.failure(IllegalArgumentException("Wrong group"))
         val added = lock.withLock { replica.receive(bundle.events) }
         refresh()
@@ -214,9 +244,19 @@ class GroupController internal constructor(
         val reachable = wifiPeers.keys.associateWith { setOf(Via.Wifi) }.toMutableMap()
         nearbyEndpoints.values.mapNotNull(::shortIdOf).forEach { id -> reachable[id] = (reachable[id] ?: emptySet()) + Via.Nearby }
         val peers = status.values.map { it.copy(viaNow = reachable[it.shortId] ?: emptySet()) }
+        val myId = me().id
+        val mySince = ledger.everyone[myId]?.since
+        // Guests someone added before I joined, while I haven't said who I am yet.
+        val askWhoAmI = if (isGuestPromptDismissed() || ledger.linkFor(myId) != null || mySince == null) emptyList()
+        else ledger.openGuests.filter { g -> g.addedBy != myId && g.since != null && g.since < mySince }
         _state.update {
-            it.copy(ledger = ledger, peers = peers.sortedBy { p -> p.name ?: p.shortId })
+            it.copy(ledger = ledger, peers = peers.sortedBy { p -> p.name ?: p.shortId }, askWhoAmI = askWhoAmI)
         }
+    }
+
+    /** Re-reads things that changed outside the log (e.g. the guest prompt was dismissed). */
+    fun reload() {
+        scope.launch { refresh() }
     }
 
     // ---- start / stop ---------------------------------------------------------------------
@@ -530,7 +570,12 @@ class GroupController internal constructor(
     private suspend fun recordResult(session: SyncSession, knownShortId: String?, via: Via, error: Throwable?) {
         val shortId = knownShortId ?: session.peerMemberId?.take(8) ?: return refresh()
         val ok = error == null && session.isFinished && session.error == null
+        val theirs = session.peerProtocol
+        if (theirs != null && theirs > PROTOCOL_VERSION) onNewerVersion(theirs)
+        val outdated = theirs != null && theirs < PROTOCOL_VERSION
         val result = when {
+            theirs != null && theirs > PROTOCOL_VERSION -> "Has a newer Hisab: update yours to sync"
+            outdated -> "Has an older Hisab: they need to update to sync"
             !ok -> "${via.label}: ${error?.message ?: session.error ?: "sync failed"}"
             session.receivedCount == 0 -> "Up to date (${via.label})"
             session.receivedCount == 1 -> "Got 1 change (${via.label})"
@@ -543,6 +588,7 @@ class GroupController internal constructor(
                 lastSyncedAtMillis = if (ok) now() else it.lastSyncedAtMillis,
                 lastResult = result,
                 seenVia = it.seenVia + via,
+                outdated = outdated,
             )
         }
     }

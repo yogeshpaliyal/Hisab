@@ -1,5 +1,11 @@
 package com.yogeshpaliyal.hisab.ui
 
+import com.yogeshpaliyal.hisab.core.memberIds
+import com.yogeshpaliyal.hisab.core.LedgerState
+import com.yogeshpaliyal.hisab.core.Member
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
@@ -96,6 +102,9 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
     val state by controller.state.collectAsState()
     val radios by app.radios.collectAsState()
     val radioActions = rememberRadioActions()
+    val newerVersionSeen by app.newerVersionSeen.collectAsState()
+    val uriHandler = LocalUriHandler.current
+    val groupAppSharing = rememberAppSharing()
     // Tabs are pages: swipe left/right, or tap the pill switcher.
     val pager = rememberPagerState(pageCount = { GroupTab.entries.size })
     val tab = GroupTab.entries[pager.targetPage]
@@ -200,15 +209,34 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
             )
             // Why sync can't work right now, with the fix one tap away (the Sync tab has the details).
-            if (tab != GroupTab.Sync) {
+            if (tab != GroupTab.Sync || newerVersionSeen != null) {
                 SyncIssueStrip(
-                    issue = syncIssue(state, radios, nearbyPermission.granted),
+                    issue = syncIssue(state, radios, nearbyPermission.granted, newerVersionSeen != null),
                     radioActions = radioActions,
                     onAllowNearby = nearbyPermission.request,
                     onTurnOnSync = { controller.startSync() },
+                    onUpdate = {
+                        if (updater != null) {
+                            updater.check(false)
+                            scope.launch { pager.animateScrollToPage(GroupTab.Expenses.ordinal) }
+                        } else {
+                            uriHandler.openUri("https://github.com/yogeshpaliyal/Hisab/releases/latest")
+                        }
+                    },
+                    onRemind = {
+                        groupAppSharing.shareText(
+                            "Please update Hisab so our phones can sync again. Get the latest version here: https://github.com/yogeshpaliyal/Hisab/releases/latest",
+                        )
+                    },
                     onDetails = { scope.launch { pager.animateScrollToPage(GroupTab.Sync.ordinal) } },
                 )
             }
+            WhoAmIPrompt(
+                guests = state.askWhoAmI,
+                ledger = state.ledger,
+                onPick = { id -> scope.launch { controller.claimGuest(id)?.let { snackbar.showSnackbar(it) } } },
+                onNone = { controller.dismissGuestPrompt() },
+            )
             SyncPullBox(syncing = state.syncingNow, onSync = { controller.syncNow() }, modifier = Modifier.fillMaxSize()) {
                 HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
                     when (GroupTab.entries[page]) {
@@ -641,6 +669,25 @@ private fun SyncTab(
     var copied by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var importOutcome by remember { mutableStateOf<Result<ImportResult>?>(null) }
+    var addingGuest by remember { mutableStateOf(false) }
+    var personMenu by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    if (addingGuest) {
+        TextInputDialog(
+            title = "Add someone without the app",
+            label = "Name",
+            placeholder = "Ravi",
+            confirm = "Add",
+            supporting = "Split with them and track what they owe. If they install Hisab later, they can take over this name.",
+            onDismiss = { addingGuest = false },
+            scope = scope,
+            onConfirmSuspend = { name -> controller.addGuest(name).also { if (it == null) addingGuest = false } },
+        )
+    }
+    personMenu?.let { id ->
+        PersonMenu(state = state, personId = id, controller = controller, onDismiss = { personMenu = null })
+    }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
         // Live sync status
@@ -708,13 +755,13 @@ private fun SyncTab(
             }
         }
 
-        // Roommates: everyone in the group, who's nearby now, last sync
+        // Members: everyone in the group, who's nearby now, last sync; and people without the app
         val others = roommates(state)
-        item { SectionTitle("Roommates") }
+        item { SectionTitle("Members") }
         if (others.isEmpty()) {
             item {
                 Text(
-                    "Nobody else yet. Invite a roommate with the code below.",
+                    "Nobody else yet. Invite people with the link below, or add someone who doesn't have the app.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 28.dp),
@@ -725,9 +772,15 @@ private fun SyncTab(
             val p = r.peer
             val reach = p?.viaNow?.joinToString(" + ") { it.label }
             val last = p?.lastSyncedAtMillis?.let { "synced ${timeAgo(it, now)}" } ?: "not synced yet"
-            val line1 = if (p?.nearbyNow == true) "Nearby now · $reach · $last"
-            else if (p?.lastSyncedAtMillis != null) "Not nearby · last $last" else "Not nearby · $last"
-            GroupedRow(index, others.size) {
+            val guest = state.ledger.members[r.key]?.takeIf { it.isGuest }
+            val link = state.ledger.linkFor(r.key)
+            val line1 = when {
+                guest != null -> "No app · added by ${state.ledger.nameOf(guest.addedBy ?: "")}"
+                p?.nearbyNow == true -> "Nearby now · $reach · $last"
+                p?.lastSyncedAtMillis != null -> "Not nearby · last $last"
+                else -> "Not nearby · $last"
+            } + (link?.let { "\nWas added before as \u201C${it.guestName}\u201D" } ?: "")
+            GroupedRow(index, others.size, onClick = if (guest != null || link != null) ({ personMenu = r.key }) else null) {
                 Box {
                     Avatar(r.name, r.key)
                     if (p?.nearbyNow == true) {
@@ -743,8 +796,31 @@ private fun SyncTab(
             }
         }
 
+        item {
+            OutlinedButton(
+                onClick = { addingGuest = true },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(48.dp),
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Icon(Icons.Default.Add, null)
+                HSpace(8.dp)
+                Text("Add someone without the app")
+            }
+        }
+        // My own link, if I was added as a guest before joining.
+        state.ledger.linkFor(state.myId)?.let { mine ->
+            item {
+                Text(
+                    "You were added before as \u201C${mine.guestName}\u201D: those expenses count as yours.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 28.dp),
+                )
+            }
+        }
+
         // Far away: share over WhatsApp
-        item { SectionTitle("Roommate away?") }
+        item { SectionTitle("Someone away?") }
         item {
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer,
@@ -853,28 +929,34 @@ private fun roommates(state: GroupUiState): List<Roommate> {
     )
 }
 
-/** Both radios off: nothing can sync until one is back. Sync restarts by itself when it is. */
 /** The most important reason sync can't fully work right now, if any. */
-internal enum class SyncIssue(val title: String, val body: String, val blocking: Boolean) {
-    SyncOff("Sync is off", "Changes stay on this phone until you turn sync on.", true),
-    NothingOn("Sync is paused", "Bluetooth and Wi-Fi are off, so Hisab can't reach anyone's phone.", true),
-    NoWifiOnly("Not on Wi-Fi", "Connect to the same Wi-Fi as the others to sync.", true),
-    NeedsPermission("Allow nearby devices", "Hisab needs this to find the others' phones over Bluetooth.", true),
-    BluetoothOff("Bluetooth is off", "Syncing over Wi-Fi only. Turn on Bluetooth to sync anywhere nearby.", false),
-    NoWifi("Not on Wi-Fi", "Syncing over Bluetooth only, with phones close by.", false),
-}
+internal enum class IssueKind { UpdateMe, SyncOff, NothingOn, NoWifiOnly, NeedsPermission, PeerOutdated, BluetoothOff, NoWifi }
 
-internal fun syncIssue(state: GroupUiState, radios: Radios, nearbyGranted: Boolean): SyncIssue? {
-    if (!state.syncOn) return SyncIssue.SyncOff
+internal data class SyncIssue(val kind: IssueKind, val title: String, val body: String, val blocking: Boolean)
+
+internal fun syncIssue(state: GroupUiState, radios: Radios, nearbyGranted: Boolean, newerVersionSeen: Boolean): SyncIssue? {
+    if (newerVersionSeen) {
+        return SyncIssue(IssueKind.UpdateMe, "Update Hisab to keep syncing", "Someone in your groups has a newer Hisab. Until you update, you can't sync with them.", true)
+    }
+    if (!state.syncOn) return SyncIssue(IssueKind.SyncOff, "Sync is off", "Changes stay on this phone until you turn sync on.", true)
     val wifi = radios.wifiConnected
-    if (!state.nearbySupported) return if (wifi) null else SyncIssue.NoWifiOnly
-    val nearbyOk = nearbyGranted && !state.nearbyStatus.contains("MISSING_PERMISSION")
+    val nearbyOk = !state.nearbySupported || (nearbyGranted && !state.nearbyStatus.contains("MISSING_PERMISSION"))
+    val radio = when {
+        !state.nearbySupported && !wifi -> SyncIssue(IssueKind.NoWifiOnly, "Not on Wi-Fi", "Connect to the same Wi-Fi as the others to sync.", true)
+        !state.nearbySupported -> null
+        !radios.bluetoothOn && !wifi -> SyncIssue(IssueKind.NothingOn, "Sync is paused", "Bluetooth and Wi-Fi are off, so Hisab can't reach anyone's phone.", true)
+        !nearbyOk && !wifi -> SyncIssue(IssueKind.NeedsPermission, "Allow nearby devices", "Hisab needs this to find the others' phones over Bluetooth.", true)
+        else -> null
+    }
+    if (radio != null) return radio
+    state.peers.filter { it.outdated }.takeIf { it.isNotEmpty() }?.let { old ->
+        val names = old.joinToString(", ") { it.name ?: "A phone" }
+        return SyncIssue(IssueKind.PeerOutdated, "$names can't sync", "Their Hisab is older than yours. Ask them to update.", false)
+    }
     return when {
-        !radios.bluetoothOn && !wifi -> SyncIssue.NothingOn
-        !nearbyOk && !wifi -> SyncIssue.NeedsPermission
-        !radios.bluetoothOn -> SyncIssue.BluetoothOff
-        !nearbyOk -> SyncIssue.NeedsPermission
-        !wifi -> SyncIssue.NoWifi
+        !radios.bluetoothOn -> SyncIssue(IssueKind.BluetoothOff, "Bluetooth is off", "Syncing over Wi-Fi only. Turn on Bluetooth to sync anywhere nearby.", false)
+        !nearbyOk -> SyncIssue(IssueKind.NeedsPermission, "Allow nearby devices", "Hisab needs this to find the others' phones over Bluetooth.", true)
+        !wifi -> SyncIssue(IssueKind.NoWifi, "Not on Wi-Fi", "Syncing over Bluetooth only, with phones close by.", false)
         else -> null
     }
 }
@@ -885,6 +967,8 @@ private fun SyncIssueStrip(
     radioActions: RadioActions?,
     onAllowNearby: () -> Unit,
     onTurnOnSync: () -> Unit,
+    onUpdate: () -> Unit,
+    onRemind: () -> Unit,
     onDetails: () -> Unit,
 ) {
     // A warning (sync still partly works) can be hidden for this visit; a blocker can't.
@@ -905,17 +989,115 @@ private fun SyncIssueStrip(
                     Text(cur.title, style = MaterialTheme.typography.titleSmall)
                     Text(cur.body, style = MaterialTheme.typography.bodySmall)
                 }
-                val fix: Pair<String, () -> Unit>? = when (cur) {
-                    SyncIssue.SyncOff -> "Turn on" to onTurnOnSync
-                    SyncIssue.NothingOn, SyncIssue.BluetoothOff -> radioActions?.let { a -> "Turn on" to a.turnOnBluetooth }
-                    SyncIssue.NoWifiOnly, SyncIssue.NoWifi -> radioActions?.let { a -> "Wi-Fi" to a.openWifi }
-                    SyncIssue.NeedsPermission -> "Allow" to onAllowNearby
+                val fix: Pair<String, () -> Unit>? = when (cur.kind) {
+                    IssueKind.UpdateMe -> "Update" to onUpdate
+                    IssueKind.SyncOff -> "Turn on" to onTurnOnSync
+                    IssueKind.NothingOn, IssueKind.BluetoothOff -> radioActions?.let { a -> "Turn on" to a.turnOnBluetooth }
+                    IssueKind.NoWifiOnly, IssueKind.NoWifi -> radioActions?.let { a -> "Wi-Fi" to a.openWifi }
+                    IssueKind.NeedsPermission -> "Allow" to onAllowNearby
+                    IssueKind.PeerOutdated -> "Remind" to onRemind
                 }
                 fix?.let { (label, action) ->
                     Button(onClick = action, shape = MaterialTheme.shapes.large) { Text(label) }
                 }
                 if (!blocking) {
                     IconButton(onClick = { hidden = cur }) { Icon(Icons.Default.Close, "Hide") }
+                }
+            }
+        }
+    }
+}
+
+
+/** Actions on someone without the app (or the member a guest was linked to). */
+@Composable
+private fun PersonMenu(state: GroupUiState, personId: String, controller: GroupController, onDismiss: () -> Unit) {
+    val ledger = state.ledger
+    val guest = ledger.members[personId]?.takeIf { it.isGuest }
+    val link = ledger.linkFor(personId)
+    val scope = rememberCoroutineScope()
+    var renaming by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    fun act(action: suspend () -> String?) {
+        scope.launch { action()?.let { error = it } ?: onDismiss() }
+    }
+    if (renaming && guest != null) {
+        TextInputDialog(
+            title = "Rename",
+            label = "Name",
+            placeholder = guest.name,
+            initial = guest.name,
+            confirm = "Save",
+            onDismiss = onDismiss,
+            scope = scope,
+            onConfirmSuspend = { controller.renameGuest(personId, it).also { e -> if (e == null) onDismiss() } },
+        )
+        return
+    }
+    val used = guest != null && (
+        ledger.expenses.any { personId == it.data.paidBy || personId in it.data.split.memberIds() } ||
+            ledger.settlements.any { it.from == personId || it.to == personId }
+        )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text(guest?.name ?: ledger.nameOf(personId)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    when {
+                        guest != null -> "Added by ${ledger.nameOf(guest.addedBy ?: "")}. They don't have Hisab; anyone in the group can add expenses for them."
+                        link != null -> "Was added as \u201C${link.guestName}\u201D before joining, so those expenses count as theirs. If that's wrong, unlink it."
+                        else -> ""
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (guest != null && ledger.linkFor(state.myId) == null) {
+                    Button(onClick = { act { controller.claimGuest(personId) } }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+                        Text("That's me")
+                    }
+                }
+                if (guest != null) {
+                    FilledTonalButton(onClick = { renaming = true }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) { Text("Rename") }
+                    if (!used) {
+                        OutlinedButton(onClick = { act { controller.removeGuest(personId) } }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) { Text("Remove") }
+                    }
+                }
+                if (link != null) {
+                    OutlinedButton(onClick = { act { controller.unclaimGuest(link.guestId) } }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+                        Text("Unlink \u201C${link.guestName}\u201D")
+                    }
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+/** Shown once after joining when people were added without the app earlier: is one of them me? */
+@Composable
+private fun WhoAmIPrompt(guests: List<Member>, ledger: LedgerState, onPick: (String) -> Unit, onNone: () -> Unit) {
+    AnimatedVisibility(visible = guests.isNotEmpty()) {
+        Surface(
+            color = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            shape = MaterialTheme.shapes.large,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Are you one of these?", style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "They were added before you joined. Pick yourself and their expenses become yours.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    guests.forEach { g ->
+                        Button(onClick = { onPick(g.id) }, shape = MaterialTheme.shapes.large) {
+                            Text("${g.name} (by ${ledger.nameOf(g.addedBy ?: "")})")
+                        }
+                    }
+                    OutlinedButton(onClick = onNone, shape = MaterialTheme.shapes.large) { Text("No, I'm new") }
                 }
             }
         }

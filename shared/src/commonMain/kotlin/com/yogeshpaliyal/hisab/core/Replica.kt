@@ -79,6 +79,45 @@ class Replica(
         return id
     }
 
+    // ---- guests: people without the app -------------------------------------------------------
+
+    fun addGuest(name: String): String {
+        val trimmed = name.trim()
+        require(trimmed.isNotEmpty()) { "Enter a name" }
+        val id = newId()
+        emit(Payload.GuestAdded(id, trimmed))
+        return id
+    }
+
+    fun renameGuest(guestId: String, name: String) {
+        val trimmed = name.trim()
+        require(trimmed.isNotEmpty()) { "Enter a name" }
+        require(state().everyone[guestId]?.isGuest == true) { "Not a guest" }
+        emit(Payload.GuestAdded(guestId, trimmed))
+    }
+
+    fun removeGuest(guestId: String) {
+        val state = state()
+        require(state.everyone[guestId]?.isGuest == true) { "Not a guest" }
+        val used = state.expenses.any { guestId == it.data.paidBy || guestId in it.data.split.memberIds() } ||
+            state.settlements.any { it.from == guestId || it.to == guestId }
+        require(!used) { "They're in expenses or payments, so they can't be removed" }
+        emit(Payload.GuestRemoved(guestId))
+    }
+
+    /** "That guest is me." */
+    fun claimGuest(guestId: String) {
+        val state = state()
+        require(state.members[guestId]?.isGuest == true) { "That person isn't an unlinked guest any more" }
+        require(state.linkFor(memberId) == null) { "You're already linked to someone added before you joined" }
+        emit(Payload.GuestClaimed(guestId, memberId))
+    }
+
+    fun unclaimGuest(guestId: String) {
+        require(guestId in state().links) { "Not linked" }
+        emit(Payload.GuestUnclaimed(guestId))
+    }
+
     /** Applies events from a peer. Returns how many were new. */
     fun receive(events: List<Envelope>): Int = receiveAll(events).size
 

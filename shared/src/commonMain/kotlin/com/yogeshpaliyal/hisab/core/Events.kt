@@ -87,6 +87,32 @@ sealed interface Payload {
     @Serializable
     @SerialName("settlement_restored")
     data class SettlementRestored(val settlementId: String) : Payload
+
+    /**
+     * Someone without the app, added by a member ("guest"). The id is random, like a member id,
+     * so phones adding guests offline never clash. Sent again with the same id to rename.
+     */
+    @Serializable
+    @SerialName("guest_added")
+    data class GuestAdded(val guestId: String, val name: String) : Payload
+
+    /** Hides a guest that nothing refers to (a guest with expenses or payments stays). */
+    @Serializable
+    @SerialName("guest_removed")
+    data class GuestRemoved(val guestId: String) : Payload
+
+    /**
+     * "That guest is me": everything recorded for [guestId] now counts as [memberId]'s.
+     * The first claim (by HLC) of an unclaimed guest wins; a member links at most one guest.
+     */
+    @Serializable
+    @SerialName("guest_claimed")
+    data class GuestClaimed(val guestId: String, val memberId: String) : Payload
+
+    /** Undoes a wrong [GuestClaimed]: the guest is separate again. */
+    @Serializable
+    @SerialName("guest_unclaimed")
+    data class GuestUnclaimed(val guestId: String) : Payload
 }
 
 @Serializable

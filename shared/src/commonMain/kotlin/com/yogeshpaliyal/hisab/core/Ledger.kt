@@ -1,6 +1,18 @@
 package com.yogeshpaliyal.hisab.core
 
-data class Member(val id: String, val name: String)
+data class Member(
+    val id: String,
+    val name: String,
+    /** Added by someone else, without the app. */
+    val isGuest: Boolean = false,
+    /** Who added the guest. */
+    val addedBy: String? = null,
+    /** When they first appeared in the group (joined, or were added as a guest). */
+    val since: Hlc? = null,
+)
+
+/** A guest linked to the member who turned out to be them. */
+data class GuestLink(val guestId: String, val guestName: String, val memberId: String, val by: String, val at: Hlc)
 
 data class Expense(
     val id: String,
@@ -51,6 +63,10 @@ data class LedgerState(
     val groupId: String?,
     val groupName: String?,
     val currency: String,
+    /**
+     * Everyone who counts now: members, and guests that aren't removed or linked to a member.
+     * A linked guest's expenses, payments and balance belong to the member it's linked to.
+     */
     val members: Map<String, Member>,
     /**
      * Most recent activity first, so an edit (or delete) brings an expense back to the top.
@@ -62,8 +78,25 @@ data class LedgerState(
     val balances: Map<String, Paise>,
     val totalSpent: Paise,
     val problems: List<String>,
+    /** Linked guests: guest id → the member it counts as. */
+    val links: Map<String, GuestLink> = emptyMap(),
+    /** Every name ever known, including removed and linked guests (for history). */
+    val everyone: Map<String, Member> = members,
 ) {
-    fun nameOf(memberId: String): String = members[memberId]?.name ?: "Unknown"
+    /** The id something counts under: a linked guest's member, else the id itself. */
+    fun resolve(id: String): String = links[id]?.memberId ?: id
+
+    fun nameOf(memberId: String): String = (members[resolve(memberId)] ?: everyone[memberId])?.name ?: "Unknown"
+
+    /** The member that linked this one, if [memberId] was a guest. */
+    fun linkFor(memberId: String): GuestLink? = links.values.firstOrNull { it.memberId == memberId }
+
+    /** Unlinked guests, for "Are you one of these?". */
+    val openGuests: List<Member> get() = members.values.filter { it.isGuest }
+
+    /** [data] with linked guests replaced by their members, so editors and totals see real people. */
+    fun resolved(data: ExpenseData): ExpenseData =
+        if (links.isEmpty()) data else data.copy(paidBy = resolve(data.paidBy), split = data.split.mapMembers(::resolve))
 }
 
 /**
@@ -80,6 +113,9 @@ object Ledger {
         val expenses = linkedMapOf<String, Expense>()
         val settlements = linkedMapOf<String, Settlement>()
         val problems = mutableListOf<String>()
+        val guests = linkedMapOf<String, Member>()
+        val removedGuests = mutableSetOf<String>()
+        val links = linkedMapOf<String, GuestLink>()
 
         for (e in events.sortedBy { it.hlc }) {
             when (val p = e.payload) {
@@ -87,7 +123,7 @@ object Ledger {
                     groupId == null -> { groupId = p.groupId; groupName = p.name; currency = p.currency }
                     p.groupId == groupId -> groupName = p.name // a rename: latest wins
                 }
-                is Payload.MemberJoined -> members[p.memberId] = Member(p.memberId, p.name)
+                is Payload.MemberJoined -> members[p.memberId] = Member(p.memberId, p.name, since = members[p.memberId]?.since ?: e.hlc)
                 is Payload.ExpenseAdded -> if (p.expenseId !in expenses) {
                     expenses[p.expenseId] = Expense(
                         p.expenseId, p.expense, e.by, e.hlc, e.by, e.hlc,
@@ -128,14 +164,42 @@ object Ledger {
                 is Payload.SettlementRestored -> settlements[p.settlementId]?.let {
                     settlements[p.settlementId] = it.copy(revertedBy = null, revertedAt = null)
                 }
+                is Payload.GuestAdded -> {
+                    val old = guests[p.guestId]
+                    guests[p.guestId] = Member(p.guestId, p.name, isGuest = true, addedBy = old?.addedBy ?: e.by, since = old?.since ?: e.hlc)
+                    removedGuests -= p.guestId
+                }
+                is Payload.GuestRemoved -> if (p.guestId in guests) removedGuests += p.guestId
+                is Payload.GuestClaimed -> {
+                    val guest = guests[p.guestId]
+                    val free = guest != null && p.guestId !in links && links.values.none { it.memberId == p.memberId }
+                    if (free) links[p.guestId] = GuestLink(p.guestId, guest!!.name, p.memberId, e.by, e.hlc)
+                }
+                is Payload.GuestUnclaimed -> links.remove(p.guestId)
             }
         }
 
+        // A removed guest only disappears if nothing refers to it.
+        val referenced = buildSet {
+            expenses.values.forEach { x -> add(x.data.paidBy); addAll(x.data.split.memberIds()) }
+            settlements.values.forEach { add(it.from); add(it.to) }
+        }
+        val everyone = linkedMapOf<String, Member>().apply { putAll(guests); putAll(members) }
+        for ((id, g) in guests) {
+            when {
+                id in links -> Unit // counts as its member
+                id in removedGuests && id !in referenced -> Unit
+                id !in members -> members[id] = g
+            }
+        }
+        fun resolve(id: String) = links[id]?.memberId ?: id
+
         val balances = mutableMapOf<String, Paise>()
         members.keys.forEach { balances[it] = 0 }
-        fun add(member: String, delta: Paise) {
+        fun add(id: String, delta: Paise) {
+            val member = resolve(id)
             balances[member] = (balances[member] ?: 0) + delta
-            if (member !in members) members[member] = Member(member, "Unknown")
+            if (member !in members) members[member] = everyone[member] ?: Member(member, "Unknown")
         }
 
         var totalSpent = 0L
@@ -167,6 +231,8 @@ object Ledger {
             balances = balances,
             totalSpent = totalSpent,
             problems = problems,
+            links = links,
+            everyone = everyone,
         )
     }
 }

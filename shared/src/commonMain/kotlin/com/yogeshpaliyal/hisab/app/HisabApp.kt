@@ -1,5 +1,7 @@
 package com.yogeshpaliyal.hisab.app
 
+import com.yogeshpaliyal.hisab.sync.PROTOCOL_VERSION
+import kotlinx.serialization.builtins.SetSerializer
 import kotlin.io.encoding.Base64
 import com.yogeshpaliyal.hisab.core.Replica
 import com.yogeshpaliyal.hisab.core.randomId
@@ -127,6 +129,27 @@ class HisabApp(private val deps: PlatformDeps) {
         ensureBackgroundSync()
         return Result.success(info)
     }
+
+    // ---- app versions --------------------------------------------------------------------------
+
+    private val _newerVersionSeen = MutableStateFlow(
+        (readJson("newer-protocol.json", Int.serializer()) ?: 0).takeIf { it > PROTOCOL_VERSION },
+    )
+
+    /**
+     * The newest sync version seen on another phone or in a file, if newer than this app's:
+     * this app needs an update to keep syncing. Remembered until the app is updated.
+     */
+    val newerVersionSeen: StateFlow<Int?> = _newerVersionSeen
+
+    fun sawNewerVersion(protocol: Int) {
+        if (protocol <= PROTOCOL_VERSION || protocol <= (_newerVersionSeen.value ?: 0)) return
+        _newerVersionSeen.value = protocol
+        writeJson("newer-protocol.json", Int.serializer(), protocol)
+    }
+
+    private var guestPromptDismissed: Set<String> =
+        readJson("guest-prompt-dismissed.json", SetSerializer(String.serializer())) ?: emptySet()
 
     // ---- which group is syncing --------------------------------------------------------------
 
@@ -274,6 +297,12 @@ class HisabApp(private val deps: PlatformDeps) {
             notifier = deps.notifier,
             isShowing = { inForeground && viewingGroupId == info.groupId },
             now = ::now,
+            onNewerVersion = ::sawNewerVersion,
+            isGuestPromptDismissed = { info.groupId in guestPromptDismissed },
+            onGuestPromptDismissed = {
+                guestPromptDismissed = guestPromptDismissed + info.groupId
+                writeJson("guest-prompt-dismissed.json", SetSerializer(String.serializer()), guestPromptDismissed)
+            },
         )
     }
 

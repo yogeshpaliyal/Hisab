@@ -43,8 +43,10 @@ object Reports {
             val shares = runCatching { SplitCalculator.owedShares(e.data.amount, e.data.paidBy, e.data.split) }.getOrNull() ?: continue
             total += e.data.amount
             count++
-            paid[e.data.paidBy] = (paid[e.data.paidBy] ?: 0) + e.data.amount
-            shares.forEach { (m, s) -> share[m] = (share[m] ?: 0) + s }
+            // A linked guest's numbers count as its member's.
+            val payer = ledger.resolve(e.data.paidBy)
+            paid[payer] = (paid[payer] ?: 0) + e.data.amount
+            shares.forEach { (m, s) -> ledger.resolve(m).let { r -> share[r] = (share[r] ?: 0) + s } }
         }
         val rows = (paid.keys + share.keys).map { ReportRow(it, paid[it] ?: 0, share[it] ?: 0) }
             .sortedWith(compareByDescending<ReportRow> { it.share }.thenBy { ledger.nameOf(it.memberId) })

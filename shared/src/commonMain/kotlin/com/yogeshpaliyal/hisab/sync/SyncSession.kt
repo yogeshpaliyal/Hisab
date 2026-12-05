@@ -7,9 +7,10 @@ import kotlinx.serialization.Serializable
 
 /**
  * 2: soft delete (expense_restored). 3: payment revert (settlement_reverted/_restored).
+ * 4: people without the app (guest_added/_removed/_claimed/_unclaimed).
  * Older apps can't read newer events, so they're told to update instead.
  */
-const val PROTOCOL_VERSION = 3
+const val PROTOCOL_VERSION = 4
 
 @Serializable
 sealed interface SyncMessage {
@@ -58,6 +59,8 @@ class SyncSession(
     /** The peer's member id (who they are in the group). */
     var peerMemberId: String? = null; private set
     var peerName: String? = null; private set
+    /** The other app's sync version, from its hello (also when it differs from ours). */
+    var peerProtocol: Int? = null; private set
     var receivedCount: Int = 0; private set
 
     /** The events this session brought in that weren't here before. */
@@ -96,6 +99,12 @@ class SyncSession(
     }
 
     private fun onHello(hello: SyncMessage.Hello): List<SyncMessage> {
+        // Known even when the versions differ, so the app can say who needs to update.
+        peerProtocol = hello.protocol
+        if (hello.groupId == groupId) {
+            peerName = hello.displayName
+            peerMemberId = hello.memberId ?: hello.deviceId
+        }
         val reason = when {
             hello.protocol != PROTOCOL_VERSION -> "Different app versions (protocol ${hello.protocol} vs $PROTOCOL_VERSION). Update Hisab on both phones."
             hello.groupId != groupId -> "Different group"

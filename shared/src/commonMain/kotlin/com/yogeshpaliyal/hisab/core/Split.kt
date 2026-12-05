@@ -26,6 +26,22 @@ sealed interface Split {
     data class Shares(val shares: Map<String, Int>) : Split
 }
 
+/** Everyone the split mentions. */
+fun Split.memberIds(): Set<String> = when (this) {
+    is Split.Equal -> members.toSet()
+    is Split.Exact -> amounts.keys
+    is Split.Percent -> basisPoints.keys
+    is Split.Shares -> shares.keys
+}
+
+/** The same split with ids replaced (e.g. a linked guest by its member); merged ids add up. */
+fun Split.mapMembers(f: (String) -> String): Split = when (this) {
+    is Split.Equal -> Split.Equal(members.map(f).distinct())
+    is Split.Exact -> Split.Exact(amounts.entries.groupBy({ f(it.key) }, { it.value }).mapValues { it.value.sum() })
+    is Split.Percent -> Split.Percent(basisPoints.entries.groupBy({ f(it.key) }, { it.value }).mapValues { it.value.sum() })
+    is Split.Shares -> Split.Shares(shares.entries.groupBy({ f(it.key) }, { it.value }).mapValues { it.value.sum() })
+}
+
 object SplitCalculator {
 
     /** Returns null if valid, otherwise a human-readable reason. */
