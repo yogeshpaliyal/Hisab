@@ -45,7 +45,7 @@
     <div class="steps">
       <b>Don't have Hisab yet?</b>
       <ol>
-        <li id="get"><a id="getLink" style="color:var(--mint)" href="https://github.com/yogeshpaliyal/Hisab/releases/latest">Download Hisab</a></li>
+        <li id="get"><a id="getLink" style="color:var(--mint)" href="https://github.com/yogeshpaliyal/Hisab/releases/latest">Download Hisab</a><span id="getOther"></span></li>
         <li>Come back to this page and tap <b>Open in Hisab</b>, or copy the link and paste it in Hisab's <b>Join group</b>.</li>
       </ol>
     </div>
@@ -83,19 +83,41 @@
   var ios = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   var releases = "https://github.com/yogeshpaliyal/Hisab/releases/latest";
   var open = document.getElementById("open");
-  if (android) {
-    open.href = "intent://join/" + code + "#Intent;scheme=hisab;S.browser_fallback_url=" + encodeURIComponent(releases) + ";end";
-  } else {
-    open.href = "hisab://join/" + code;
+  var getLink = document.getElementById("getLink");
+  var getOther = document.getElementById("getOther");
+  var apk = releases, ipa = releases;
+
+  function render() {
+    if (android) {
+      open.href = "intent://join/" + code + "#Intent;scheme=hisab;S.browser_fallback_url=" + encodeURIComponent(apk) + ";end";
+      getLink.href = apk;
+      getLink.textContent = "Download Hisab for Android (.apk)";
+    } else if (ios) {
+      open.href = "hisab://join/" + code;
+      getLink.href = ipa;
+      getLink.textContent = "Download the iPhone beta (.ipa)";
+      getOther.innerHTML = ' and install it with <a style="color:var(--mint)" href="https://sideloadly.io">Sideloadly</a> on a computer';
+    } else {
+      open.hidden = true;
+      getLink.href = apk;
+      getLink.textContent = "Android (.apk)";
+      getOther.innerHTML = ' or <a style="color:var(--mint)" href="' + ipa + '">iPhone beta (.ipa)</a>. Then open this link on your phone.';
+    }
   }
-  if (ios) {
-    document.getElementById("getLink").textContent = "Get the iPhone beta (.ipa, installed with Sideloadly)";
-  } else if (android) {
-    document.getElementById("getLink").textContent = "Download Hisab for Android (the .apk file)";
-  } else {
-    open.hidden = true;
-    document.getElementById("getLink").textContent = "Open this link on your phone, or download Hisab";
-  }
+  render();
+
+  // Point straight at the latest release's files (names include the version, so look them up).
+  fetch("https://api.github.com/repos/yogeshpaliyal/Hisab/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (rel) {
+      if (!rel || !rel.assets) return;
+      rel.assets.forEach(function (a) {
+        if (/\.apk$/i.test(a.name)) apk = a.browser_download_url;
+        if (/\.ipa$/i.test(a.name)) ipa = a.browser_download_url;
+      });
+      render();
+    })
+    .catch(function () {});
 
   var copy = document.getElementById("copy");
   copy.addEventListener("click", function () {
