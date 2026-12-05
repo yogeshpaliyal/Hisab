@@ -10,6 +10,7 @@ Android and iPhone, built with Kotlin Multiplatform and Compose Multiplatform.
 
 - **Groups** for a flat, a trip or anything shared. Invite roommates with a QR code or invite code.
 - **Expenses** split equally, by exact amounts, by percentage or by shares. All amounts are kept in whole paise, so totals always add up.
+- **Payments**: record any amount between any two people (a settle-up suggestion pre-fills it; change it for a part payment). Undo right after, or tap a payment later to revert it if it was a mistake: it stays crossed out, balances go back, and it can be restored. Roommates are notified.
 - **Safe deletes**: deleting asks first, and it's a soft delete: the expense stays in the list crossed out, stops counting, and anyone can restore it. Roommates are notified of deletes and restores like edits. Recording a payment asks first too.
 - **History**: an edited expense moves back to the top and shows who changed it and when; open it to see every version (added by, each edit, what changed).
 - **What changed**: after a sync, a notification lists what roommates added, edited or deleted ("Bala edited Dinner: amount ₹900.00 → ₹1,200.00"). Tap it to open the group.

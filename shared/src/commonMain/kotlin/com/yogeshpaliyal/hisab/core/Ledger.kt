@@ -40,7 +40,12 @@ data class Settlement(
     val note: String,
     val recordedBy: String,
     val at: Hlc,
-)
+    /** Set while the payment is reverted (it then doesn't count). */
+    val revertedBy: String? = null,
+    val revertedAt: Hlc? = null,
+) {
+    val isReverted: Boolean get() = revertedBy != null
+}
 
 data class LedgerState(
     val groupId: String?,
@@ -73,7 +78,7 @@ object Ledger {
         var currency = "INR"
         val members = linkedMapOf<String, Member>()
         val expenses = linkedMapOf<String, Expense>()
-        val settlements = mutableListOf<Settlement>()
+        val settlements = linkedMapOf<String, Settlement>()
         val problems = mutableListOf<String>()
 
         for (e in events.sortedBy { it.hlc }) {
@@ -113,8 +118,15 @@ object Ledger {
                         history = old.history + ExpenseChange(e.by, e.hlc, old.data, old.data, ExpenseChange.Kind.Restored),
                     )
                 }
-                is Payload.SettlementRecorded -> settlements +=
-                    Settlement(p.settlementId, p.from, p.to, p.amount, p.note, e.by, e.hlc)
+                is Payload.SettlementRecorded -> if (p.settlementId !in settlements) {
+                    settlements[p.settlementId] = Settlement(p.settlementId, p.from, p.to, p.amount, p.note, e.by, e.hlc)
+                }
+                is Payload.SettlementReverted -> settlements[p.settlementId]?.let {
+                    settlements[p.settlementId] = it.copy(revertedBy = e.by, revertedAt = e.hlc)
+                }
+                is Payload.SettlementRestored -> settlements[p.settlementId]?.let {
+                    settlements[p.settlementId] = it.copy(revertedBy = null, revertedAt = null)
+                }
             }
         }
 
@@ -138,7 +150,8 @@ object Ledger {
             add(x.data.paidBy, x.data.amount)
             shares.forEach { (m, owed) -> add(m, -owed) }
         }
-        for (s in settlements) {
+        for (s in settlements.values) {
+            if (s.isReverted) continue
             add(s.from, s.amount)
             add(s.to, -s.amount)
         }
@@ -149,7 +162,7 @@ object Ledger {
             currency = currency,
             members = members,
             expenses = expenses.values.sortedByDescending { it.lastActivityAt },
-            settlements = settlements.reversed(),
+            settlements = settlements.values.reversed(),
             balances = balances,
             totalSpent = totalSpent,
             problems = problems,

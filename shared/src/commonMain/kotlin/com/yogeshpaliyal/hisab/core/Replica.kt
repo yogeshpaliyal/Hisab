@@ -54,6 +54,14 @@ class Replica(
         emit(Payload.ExpenseRestored(expenseId))
     }
 
+    fun revertSettlement(settlementId: String) {
+        emit(Payload.SettlementReverted(settlementId))
+    }
+
+    fun restoreSettlement(settlementId: String) {
+        emit(Payload.SettlementRestored(settlementId))
+    }
+
     fun recordSettlement(from: String, to: String, amount: Paise, note: String = ""): String {
         require(amount > 0) { "Amount must be more than zero" }
         require(from != to) { "Pick two different people" }

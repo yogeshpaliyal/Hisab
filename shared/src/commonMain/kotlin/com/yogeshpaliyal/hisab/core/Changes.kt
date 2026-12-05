@@ -50,6 +50,12 @@ object Changes {
                     val old = known[p.expenseId]?.data
                     lines += "$who restored ${old?.description ?: "an expense"}" + (old?.let { " · ${Money.format(it.amount)}" } ?: "")
                 }
+                is Payload.SettlementReverted -> if (!mine) {
+                    lines += "$who reverted a payment" + paymentText(p.settlementId, before, after, ::name)
+                }
+                is Payload.SettlementRestored -> if (!mine) {
+                    lines += "$who restored a payment" + paymentText(p.settlementId, before, after, ::name)
+                }
                 is Payload.SettlementRecorded -> if (!mine) {
                     lines += "${name(p.from)} paid ${name(p.to)} ${Money.format(p.amount)}" +
                         if (e.by != p.from) " (recorded by $who)" else ""
@@ -61,5 +67,10 @@ object Changes {
             }
         }
         return lines
+    }
+
+    private fun paymentText(id: String, before: LedgerState, after: LedgerState, name: (String) -> String): String {
+        val s = after.settlements.firstOrNull { it.id == id } ?: before.settlements.firstOrNull { it.id == id } ?: return ""
+        return ": ${name(s.from)} paid ${name(s.to)} ${Money.format(s.amount)}"
     }
 }

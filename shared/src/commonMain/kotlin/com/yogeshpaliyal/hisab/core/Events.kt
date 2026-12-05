@@ -72,6 +72,16 @@ sealed interface Payload {
         val amount: Paise,
         val note: String = "",
     ) : Payload
+
+    /** A payment recorded by mistake: it stays listed (crossed out) and stops counting. */
+    @Serializable
+    @SerialName("settlement_reverted")
+    data class SettlementReverted(val settlementId: String) : Payload
+
+    /** Undoes [SettlementReverted]; between the two, the later (by HLC) wins. */
+    @Serializable
+    @SerialName("settlement_restored")
+    data class SettlementRestored(val settlementId: String) : Payload
 }
 
 @Serializable

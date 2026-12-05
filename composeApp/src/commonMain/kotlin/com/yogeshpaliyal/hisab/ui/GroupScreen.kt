@@ -21,7 +21,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
@@ -41,7 +43,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -194,10 +198,25 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
             ) { t ->
                 when (t) {
                     GroupTab.Expenses -> ExpensesTab(state, now, updater, radios, radioActions, onOpen = { editing = it })
-                    GroupTab.Balances -> BalancesTab(state, onReport = { reporting = true }, onRenameMe = { renaming = true }) { from, to, amount ->
+                    GroupTab.Balances -> BalancesTab(
+                        state,
+                        onReport = { reporting = true },
+                        onRenameMe = { renaming = true },
+                        onRevertPayment = { id -> scope.launch { controller.revertPayment(id)?.let { snackbar.showSnackbar(it) } } },
+                        onRestorePayment = { id -> scope.launch { controller.restorePayment(id)?.let { snackbar.showSnackbar(it) } } },
+                    ) { from, to, amount ->
                         scope.launch {
-                            val error = controller.recordPayment(from, to, amount)
-                            snackbar.showSnackbar(error ?: "Payment recorded")
+                            controller.recordPayment(from, to, amount).fold(
+                                onSuccess = { id ->
+                                    val result = snackbar.showSnackbar(
+                                        "Payment recorded: ${Money.format(amount)}",
+                                        actionLabel = "Undo",
+                                        duration = SnackbarDuration.Long,
+                                    )
+                                    if (result == SnackbarResult.ActionPerformed) controller.revertPayment(id)
+                                },
+                                onFailure = { snackbar.showSnackbar(it.message ?: "Couldn't record the payment") },
+                            )
                         }
                     }
                     GroupTab.Sync -> SyncTab(app, state, now, controller, nearbyPermission, radios, radioActions, onShare = shareUpdates)
@@ -345,11 +364,15 @@ private fun BalancesTab(
     state: GroupUiState,
     onReport: () -> Unit,
     onRenameMe: () -> Unit,
+    onRevertPayment: (String) -> Unit,
+    onRestorePayment: (String) -> Unit,
     onRecordPayment: (String, String, Long) -> Unit,
 ) {
     val ledger = state.ledger
     val suggestions = remember(ledger) { SettleUp.suggest(ledger.balances) }
-    var confirmPaid by remember { mutableStateOf<com.yogeshpaliyal.hisab.core.Transfer?>(null) }
+    // A payment to record (pre-filled from a suggestion, or blank), and one to revert/restore.
+    var paying by remember { mutableStateOf<com.yogeshpaliyal.hisab.core.Transfer?>(null) }
+    var revisiting by remember { mutableStateOf<com.yogeshpaliyal.hisab.core.Settlement?>(null) }
     val members = ledger.members.values.sortedBy { it.name.lowercase() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
         item {
@@ -364,6 +387,13 @@ private fun BalancesTab(
             }
         }
         item { SectionTitle("Settle up") }
+        item {
+            OutlinedButton(
+                onClick = { paying = com.yogeshpaliyal.hisab.core.Transfer(state.myId, "", 0) },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().height(52.dp),
+                shape = MaterialTheme.shapes.large,
+            ) { Text("Record a payment (any amount)") }
+        }
         if (suggestions.isEmpty()) {
             item { EmptyState("🤝", "Everyone is settled", "Nobody owes anybody. Nice.") }
         }
@@ -387,7 +417,7 @@ private fun BalancesTab(
                         )
                         Text(Money.format(t.amount), style = MaterialTheme.typography.titleLarge)
                     }
-                    FilledTonalButton(onClick = { confirmPaid = t }) { Text("Paid") }
+                    FilledTonalButton(onClick = { paying = t }) { Text("Paid") }
                 }
             }
         }
@@ -417,30 +447,136 @@ private fun BalancesTab(
         if (ledger.settlements.isNotEmpty()) {
             item { SectionTitle("Payments") }
             itemsIndexed(ledger.settlements, key = { _, s -> s.id }) { index, s ->
-                GroupedRow(index, ledger.settlements.size) {
-                    TwoLines("${ledger.nameOf(s.from)} paid ${ledger.nameOf(s.to)}", null)
-                    Text(Money.format(s.amount), style = MaterialTheme.typography.titleSmall)
+                val strike = if (s.isReverted) TextDecoration.LineThrough else TextDecoration.None
+                GroupedRow(index, ledger.settlements.size, onClick = { revisiting = s }) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "${ledger.nameOf(s.from)} paid ${ledger.nameOf(s.to)}",
+                            style = MaterialTheme.typography.bodyLarge,
+                            textDecoration = strike,
+                        )
+                        Text(
+                            if (s.isReverted) "Reverted by ${ledger.nameOf(s.revertedBy!!)} · tap to restore"
+                            else "Recorded by ${ledger.nameOf(s.recordedBy)} · tap to revert",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (s.isReverted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text(Money.format(s.amount), style = MaterialTheme.typography.titleSmall, textDecoration = strike)
                 }
             }
         }
     }
-    confirmPaid?.let { t ->
+    paying?.let { t ->
+        RecordPaymentDialog(
+            state = state,
+            initial = t,
+            onDismiss = { paying = null },
+            onRecord = { from, to, amount -> paying = null; onRecordPayment(from, to, amount) },
+        )
+    }
+    revisiting?.let { p ->
         androidx.compose.material3.AlertDialog(
-            onDismissRequest = { confirmPaid = null },
+            onDismissRequest = { revisiting = null },
             shape = MaterialTheme.shapes.extraLarge,
-            title = { Text("Record this payment?") },
+            title = { Text(if (p.isReverted) "Restore this payment?" else "Revert this payment?") },
             text = {
                 Text(
-                    "${ledger.nameOf(t.from)} paid ${ledger.nameOf(t.to)} ${Money.format(t.amount)} outside the app " +
-                        "(cash or UPI). Balances update for everyone in the group.",
+                    "${ledger.nameOf(p.from)} paid ${ledger.nameOf(p.to)} ${Money.format(p.amount)}. " +
+                        if (p.isReverted) "It will count in balances again."
+                        else "Recorded by mistake? It stays in the list, crossed out, and stops counting. Balances go back for everyone.",
                 )
             },
             confirmButton = {
-                Button(onClick = { confirmPaid = null; onRecordPayment(t.from, t.to, t.amount) }) { Text("Record payment") }
+                Button(
+                    onClick = { revisiting = null; if (p.isReverted) onRestorePayment(p.id) else onRevertPayment(p.id) },
+                    colors = if (p.isReverted) androidx.compose.material3.ButtonDefaults.buttonColors()
+                    else androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text(if (p.isReverted) "Restore" else "Revert") }
             },
-            dismissButton = { TextButton(onClick = { confirmPaid = null }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { revisiting = null }) { Text("Cancel") } },
         )
     }
+}
+
+/**
+ * Record a payment between two people for any amount: pre-filled from a settle-up suggestion
+ * (change the amount for a partial payment), or blank from "Record a payment".
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun RecordPaymentDialog(
+    state: GroupUiState,
+    initial: com.yogeshpaliyal.hisab.core.Transfer,
+    onDismiss: () -> Unit,
+    onRecord: (from: String, to: String, amount: Long) -> Unit,
+) {
+    val ledger = state.ledger
+    val people = ledger.members.values.sortedBy { it.name.lowercase() }
+    fun label(id: String) = if (id == state.myId) "You" else ledger.nameOf(id)
+    var from by remember { mutableStateOf(initial.from) }
+    var to by remember { mutableStateOf(initial.to) }
+    var amount by remember {
+        mutableStateOf(if (initial.amount > 0) Money.format(initial.amount).removePrefix("₹").replace(",", "") else "")
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+    val suggested = initial.amount.takeIf { it > 0 }
+
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text("Record a payment") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Who paid?", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    people.forEach { m -> SelectChip(from == m.id, label(m.id), { from = m.id; error = null }) }
+                }
+                Text("To whom?", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    people.forEach { m -> SelectChip(to == m.id, label(m.id), { to = m.id; error = null }) }
+                }
+                androidx.compose.material3.OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = it; error = null },
+                    label = { Text("Amount") },
+                    prefix = { Text("₹ ") },
+                    singleLine = true,
+                    isError = error != null,
+                    supportingText = {
+                        Text(error ?: suggested?.let { "Suggested ${Money.format(it)}. Enter less for a part payment." } ?: "Cash, UPI or any payment made outside the app.")
+                    },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                    ),
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = {
+                val paise = Money.parseRupees(amount)
+                error = when {
+                    from.isEmpty() || to.isEmpty() -> "Pick who paid and to whom"
+                    from == to -> "Pick two different people"
+                    paise == null || paise <= 0 -> "Enter an amount, like 500 or 250.50"
+                    else -> null
+                }
+                if (error == null) onRecord(from, to, paise!!)
+            }) { Text("Record payment") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 private fun toneOf(text: String, on: Boolean): StatusTone = when {

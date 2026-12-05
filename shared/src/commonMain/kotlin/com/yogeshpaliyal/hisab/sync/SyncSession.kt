@@ -5,8 +5,11 @@ import com.yogeshpaliyal.hisab.core.Replica
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/** 2: soft delete (expense_restored). Older apps can't read it, so they're told to update. */
-const val PROTOCOL_VERSION = 2
+/**
+ * 2: soft delete (expense_restored). 3: payment revert (settlement_reverted/_restored).
+ * Older apps can't read newer events, so they're told to update instead.
+ */
+const val PROTOCOL_VERSION = 3
 
 @Serializable
 sealed interface SyncMessage {

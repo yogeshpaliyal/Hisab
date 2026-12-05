@@ -150,8 +150,14 @@ class GroupController internal constructor(
     suspend fun editExpense(id: String, data: ExpenseData): String? = change { replica.editExpense(id, data) }
     suspend fun deleteExpense(id: String): String? = change { replica.deleteExpense(id) }
     suspend fun restoreExpense(id: String): String? = change { replica.restoreExpense(id) }
-    suspend fun recordPayment(from: String, to: String, amount: Paise): String? =
-        change { replica.recordSettlement(from, to, amount) }
+    /** Records a payment; returns its id (for Undo), or the error. */
+    suspend fun recordPayment(from: String, to: String, amount: Paise): Result<String> {
+        var id: String? = null
+        val error = change { id = replica.recordSettlement(from, to, amount) }
+        return if (error == null && id != null) Result.success(id!!) else Result.failure(IllegalArgumentException(error ?: "Couldn't record"))
+    }
+    suspend fun revertPayment(id: String): String? = change { replica.revertSettlement(id) }
+    suspend fun restorePayment(id: String): String? = change { replica.restoreSettlement(id) }
     suspend fun announceName(name: String): String? = change { replica.setMyName(name) }
 
     // ---- share / import (for roommates who aren't nearby) --------------------------------------
