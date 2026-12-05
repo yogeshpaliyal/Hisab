@@ -25,6 +25,8 @@ concurrency:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -162,7 +164,7 @@ jobs:
             echo "## Install"
             echo
             echo "- Android: \`hisab-$TAG.apk\` below"
-            echo "- iPhone: build from source for now (see the README); App Store/TestFlight later"
+            echo "- iPhone: \`hisab-$TAG.ipa\` below (unsigned; added a few minutes after the APK). Install it with [Sideloadly](https://sideloadly.io) and your own Apple ID; it needs reinstalling every 7 days."
             echo
             echo "## Verify your download"
             echo
@@ -223,3 +225,43 @@ jobs:
           MASTODON_INSTANCE: ${{ secrets.MASTODON_INSTANCE }}
           MASTODON_TOKEN: ${{ secrets.MASTODON_TOKEN }}
         run: python3 .github/scripts/announce.py
+
+  # Unsigned iPhone build for sideloading (Sideloadly/AltStore sign it with the user's own
+  # Apple ID). Runs after the release is published, from the release tag, and attaches the .ipa.
+  # If it fails, the Android release is already out; rerun just this job from the Actions tab.
+  ios:
+    needs: release
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Build unsigned IPA
+        env:
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          brew install xcodegen
+          (cd iosApp && xcodegen)
+          xcodebuild -project iosApp/iosApp.xcodeproj -target iosApp \
+            -configuration Release -sdk iphoneos -arch arm64 \
+            SYMROOT="$PWD/build/ios" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir -p ipa/Payload
+          cp -R build/ios/Release-iphoneos/Hisab.app ipa/Payload/
+          (cd ipa && zip -qry "../hisab-$TAG.ipa" Payload)
+          ls -lh "hisab-$TAG.ipa"
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          gh release upload "$TAG" "hisab-$TAG.ipa" --clobber

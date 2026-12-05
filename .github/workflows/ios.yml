@@ -31,3 +31,20 @@ jobs:
           xcodebuild -project iosApp/iosApp.xcodeproj -target iosApp \
             -configuration Debug -sdk iphonesimulator -arch arm64 \
             CODE_SIGNING_ALLOWED=NO build
+
+      # Same unsigned device build the Release workflow attaches, kept as a run artifact for testing.
+      - name: Build unsigned IPA (device)
+        run: |
+          xcodebuild -project iosApp/iosApp.xcodeproj -target iosApp \
+            -configuration Release -sdk iphoneos -arch arm64 \
+            SYMROOT="$PWD/build/ios" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+          mkdir -p ipa/Payload
+          cp -R build/ios/Release-iphoneos/Hisab.app ipa/Payload/
+          (cd ipa && zip -qry ../hisab-unsigned.ipa Payload)
+          ls -lh hisab-unsigned.ipa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hisab-unsigned-ipa
+          path: hisab-unsigned.ipa
