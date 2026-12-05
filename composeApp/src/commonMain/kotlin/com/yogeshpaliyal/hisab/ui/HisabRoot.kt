@@ -63,6 +63,8 @@ import kotlinx.coroutines.launch
 
 @Composable
 fun HisabRoot(app: HisabApp) = HisabTheme {
+    val updater = rememberAppUpdater()
+    LaunchedEffect(updater) { updater?.check(true) }
     val device by app.device.collectAsState()
     // Reopen the last group on launch; the back arrow still leads to the list of groups.
     var openGroupId by remember { mutableStateOf(app.lastOpenedGroupId) }
@@ -91,9 +93,9 @@ fun HisabRoot(app: HisabApp) = HisabTheme {
             target == "name" -> NameScreen(app.defaultName) { app.setMyName(it) }
             target.startsWith("group:") -> {
                 val g = groups.firstOrNull { "group:${it.groupId}" == target }
-                if (g != null) GroupScreen(app, app.controller(g), onBack = { openGroupId = null })
+                if (g != null) GroupScreen(app, app.controller(g), updater, onBack = { openGroupId = null })
             }
-            else -> GroupListScreen(app, groups, onOpen = { openGroupId = it.groupId })
+            else -> GroupListScreen(app, groups, updater, onOpen = { openGroupId = it.groupId })
         }
     }
     IncomingShareHandler(app, onOpenGroup = { openGroupId = it })
@@ -138,7 +140,7 @@ private fun NameScreen(suggested: String, onDone: (String) -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun GroupListScreen(app: HisabApp, groups: List<GroupInfo>, onOpen: (GroupInfo) -> Unit) {
+private fun GroupListScreen(app: HisabApp, groups: List<GroupInfo>, updater: AppUpdater?, onOpen: (GroupInfo) -> Unit) {
     var creating by remember { mutableStateOf(false) }
     var joining by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
@@ -172,6 +174,7 @@ private fun GroupListScreen(app: HisabApp, groups: List<GroupInfo>, onOpen: (Gro
             Modifier.fillMaxSize(),
             contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 120.dp),
         ) {
+            item { UpdateBanner(updater) }
             item {
                 Row(
                     Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
@@ -234,6 +237,7 @@ private fun GroupListScreen(app: HisabApp, groups: List<GroupInfo>, onOpen: (Gro
                     }
                 }
             }
+            item { VersionRow(updater) }
         }
     }
 

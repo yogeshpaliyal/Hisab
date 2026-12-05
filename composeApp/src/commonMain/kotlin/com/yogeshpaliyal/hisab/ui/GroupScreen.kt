@@ -78,7 +78,7 @@ private enum class GroupTab(val label: String) { Expenses("Expenses"), Balances(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun GroupScreen(app: HisabApp, controller: GroupController, onBack: () -> Unit) {
+fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?, onBack: () -> Unit) {
     val state by controller.state.collectAsState()
     var tab by remember { mutableStateOf(GroupTab.Expenses) }
     var editing by remember { mutableStateOf<Expense?>(null) }
@@ -152,7 +152,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, onBack: () -> Unit) 
                 label = "tab",
             ) { t ->
                 when (t) {
-                    GroupTab.Expenses -> ExpensesTab(state, now, onOpen = { editing = it })
+                    GroupTab.Expenses -> ExpensesTab(state, now, updater, onOpen = { editing = it })
                     GroupTab.Balances -> BalancesTab(state, onReport = { reporting = true }, onRenameMe = { renaming = true }) { from, to, amount ->
                         scope.launch {
                             val error = controller.recordPayment(from, to, amount)
@@ -226,9 +226,10 @@ private fun BalanceHero(state: GroupUiState) {
 }
 
 @Composable
-private fun ExpensesTab(state: GroupUiState, now: Long, onOpen: (Expense) -> Unit) {
+private fun ExpensesTab(state: GroupUiState, now: Long, updater: AppUpdater?, onOpen: (Expense) -> Unit) {
     val ledger = state.ledger
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
+        item { UpdateBanner(updater) }
         item { BalanceHero(state) }
         ledger.problems.forEach { problem ->
             item {

@@ -30,10 +30,15 @@ Only one thing: when a group is open, Hisab syncs that group's expenses **direct
 | --- | --- |
 | Network, Wi-Fi state, multicast (Android) | Find roommates' phones on the Wi-Fi and sync with them. |
 | Notifications, run in background, start at boot (Android) | Keep syncing when Hisab is closed (shown as a silent notification), and start again after the phone restarts. You can turn this off on the Sync tab. |
+| Install apps (Android) | Installing Hisab's own updates from GitHub, after you confirm. |
 | Nearby devices / Bluetooth (Android) | Find and connect to roommates' phones directly when you're not on the same Wi-Fi (Nearby Connections). Android also asks for Location, because Google's Nearby library requires it for Bluetooth scanning. Hisab never reads your location. |
 | Local Network (iPhone) | The same, on iOS. iOS asks once. |
 
 Hisab has no analytics, ads or crash reporting.
+
+## Updates (Android)
+
+About twice a day, and when you tap *Check for updates*, Hisab asks GitHub (api.github.com) for the newest release of Hisab, and downloads it from github.com if you choose to update. Like any web request, GitHub sees your IP address; nothing about you or your groups is sent. Android asks you to confirm every install.
 
 ## Contact
 

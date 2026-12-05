@@ -12,6 +12,7 @@ Android and iPhone, built with Kotlin Multiplatform and Compose Multiplatform.
 - **Expenses** split equally, by exact amounts, by percentage or by shares. All amounts are kept in whole paise, so totals always add up.
 - **History**: an edited expense moves back to the top and shows who changed it and when; open it to see every version (added by, each edit, what changed).
 - **What changed**: after a sync, a notification lists what roommates added, edited or deleted ("Bala edited Dinner: amount ₹900.00 → ₹1,200.00"). Tap it to open the group.
+- **Updates in the app (Android)**: Hisab checks GitHub Releases about twice a day, shows what's new, downloads the APK and installs it through Android's installer (you confirm). Release builds follow the latest release; debug builds follow *Latest master*.
 - **Backup**: Android's Google backup includes Hisab, end-to-end encrypted only. Restoring a new phone brings you back as the same person; each install numbers its own changes, so restoring an older backup never clashes with changes made since. iCloud Backup covers iPhones.
 - **Report**: for this month, last month, the last 30 days, all time or any dates you pick: what the group spent, the average per person, and for each person what they paid and their effective expense (their share of the bills).
 - **Balances and settle-up**: who owes whom, and the fewest payments that clear everything. Tap *Mark paid* once the money moves.

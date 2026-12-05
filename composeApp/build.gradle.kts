@@ -9,6 +9,7 @@ plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
@@ -64,6 +65,9 @@ android {
         // Bumped by the "Release" GitHub workflow; don't edit by hand unless you mean it.
         versionCode = 1
         versionName = "0.1.0"
+        // The commit this was built from (set by GitHub Actions); debug builds use it to
+        // know whether a newer "Latest master" build exists. Empty for local builds.
+        buildConfigField("String", "GIT_SHA", "\"${System.getenv("GITHUB_SHA").orEmpty()}\"")
     }
 
     signingConfigs {
@@ -111,6 +115,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 }
 
