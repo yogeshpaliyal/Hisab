@@ -95,7 +95,7 @@ class SyncTest {
     }
 
     @Test
-    fun delete_beats_a_concurrent_edit() {
+    fun delete_survives_a_concurrent_edit() {
         val clockA = FakeClock(); val clockB = FakeClock()
         val a = device("A", clockA); val b = device("B", clockB)
         a.createGroup(GROUP, "Flat", "Asha")
@@ -106,7 +106,11 @@ class SyncTest {
         clockB.millis += 9_999; b.editExpense(id, expense("Snacks", 250, "A", equal("A", "B")))
         syncInMemory(a, b)
 
-        assertTrue(a.state().expenses.isEmpty())
+        // Soft delete: still listed, crossed out, not counted; the later edit doesn't undelete it.
+        val x = a.state().expenses.single()
+        assertTrue(x.isDeleted)
+        assertEquals(0L, a.state().totalSpent)
+        assertEquals(setOf(0L), a.state().balances.values.toSet())
         assertEquals(a.state(), b.state())
     }
 

@@ -10,6 +10,7 @@ Android and iPhone, built with Kotlin Multiplatform and Compose Multiplatform.
 
 - **Groups** for a flat, a trip or anything shared. Invite roommates with a QR code or invite code.
 - **Expenses** split equally, by exact amounts, by percentage or by shares. All amounts are kept in whole paise, so totals always add up.
+- **Safe deletes**: deleting asks first, and it's a soft delete: the expense stays in the list crossed out, stops counting, and anyone can restore it. Roommates are notified of deletes and restores like edits. Recording a payment asks first too.
 - **History**: an edited expense moves back to the top and shows who changed it and when; open it to see every version (added by, each edit, what changed).
 - **What changed**: after a sync, a notification lists what roommates added, edited or deleted ("Bala edited Dinner: amount ₹900.00 → ₹1,200.00"). Tap it to open the group.
 - **Updates in the app (Android)**: Hisab checks GitHub Releases about twice a day, shows what's new, downloads the APK and installs it through Android's installer (you confirm). Release builds follow the latest release; debug builds follow *Latest master*.
@@ -35,7 +36,7 @@ Every change (add, edit, delete, payment) is saved as an **event** that never ch
 So if A adds an expense, then A meets B, A leaves, and B meets C, C gets A's expense through B. Phones that hold the same events always show the same balances, in whatever order the events arrived.
 
 - **Ordering** uses a hybrid logical clock, so an edit made after seeing an event always sorts after it, even if a phone's clock is wrong.
-- **Conflicts**: if two people edit the same expense offline, the later edit wins on every phone, and the expense shows who edited it last. A delete beats any edit.
+- **Conflicts**: if two people edit the same expense offline, the later edit wins on every phone, and the expense shows who edited it last. Deletes are soft (the expense is kept, crossed out); between a delete and a restore, the later one wins, and an edit never undeletes.
 - **Privacy**: every sync message is encrypted with the group's key (AES-256-GCM), which only travels inside the invite. Other devices on the Wi-Fi can't read the data or slip in fake expenses.
 
 The protocol and all the money logic live in `shared/` and are covered by tests (`SyncTest`, `MoneyTest`), including the A → B → C case, concurrent edits, wrong phone clocks, duplicate and out-of-order delivery, and large logs.

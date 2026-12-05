@@ -5,7 +5,8 @@ import com.yogeshpaliyal.hisab.core.Replica
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-const val PROTOCOL_VERSION = 1
+/** 2: soft delete (expense_restored). Older apps can't read it, so they're told to update. */
+const val PROTOCOL_VERSION = 2
 
 @Serializable
 sealed interface SyncMessage {

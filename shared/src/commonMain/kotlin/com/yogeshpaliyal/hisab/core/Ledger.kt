@@ -9,10 +9,16 @@ data class Expense(
     val createdAt: Hlc,
     val lastEditedBy: String,
     val lastEditedAt: Hlc,
-    /** Every version, oldest first: who added it and each edit, with when. */
+    /** Every step, oldest first: added, each edit, deletes and restores, with who and when. */
     val history: List<ExpenseChange> = emptyList(),
+    /** Set while the expense is deleted (it then doesn't count anywhere). */
+    val deletedBy: String? = null,
+    val deletedAt: Hlc? = null,
+    /** Last add, edit, delete or restore: the list is ordered by this. */
+    val lastActivityAt: Hlc = lastEditedAt,
 ) {
     val isEdited: Boolean get() = lastEditedAt != createdAt
+    val isDeleted: Boolean get() = deletedBy != null
 }
 
 /** One step in an expense's history. [before] is null for the version that added it. */
@@ -21,7 +27,10 @@ data class ExpenseChange(
     val at: Hlc,
     val before: ExpenseData?,
     val after: ExpenseData,
-)
+    val kind: Kind = if (before == null) Kind.Added else Kind.Edited,
+) {
+    enum class Kind { Added, Edited, Deleted, Restored }
+}
 
 data class Settlement(
     val id: String,
@@ -38,7 +47,10 @@ data class LedgerState(
     val groupName: String?,
     val currency: String,
     val members: Map<String, Member>,
-    /** Most recently added or edited first, so an edit brings an expense back to the top. */
+    /**
+     * Most recent activity first, so an edit (or delete) brings an expense back to the top.
+     * Deleted ones are included, marked [Expense.isDeleted]; they don't count in totals.
+     */
     val expenses: List<Expense>,
     val settlements: List<Settlement>,
     /** Positive = others owe this member; negative = this member owes. Sums to 0. */
@@ -61,7 +73,6 @@ object Ledger {
         var currency = "INR"
         val members = linkedMapOf<String, Member>()
         val expenses = linkedMapOf<String, Expense>()
-        val deleted = mutableSetOf<String>()
         val settlements = mutableListOf<Settlement>()
         val problems = mutableListOf<String>()
 
@@ -71,7 +82,7 @@ object Ledger {
                     groupId = p.groupId; groupName = p.name; currency = p.currency
                 }
                 is Payload.MemberJoined -> members[p.memberId] = Member(p.memberId, p.name)
-                is Payload.ExpenseAdded -> if (p.expenseId !in deleted && p.expenseId !in expenses) {
+                is Payload.ExpenseAdded -> if (p.expenseId !in expenses) {
                     expenses[p.expenseId] = Expense(
                         p.expenseId, p.expense, e.by, e.hlc, e.by, e.hlc,
                         history = listOf(ExpenseChange(e.by, e.hlc, null, p.expense)),
@@ -82,12 +93,25 @@ object Ledger {
                         data = p.expense,
                         lastEditedBy = e.by,
                         lastEditedAt = e.hlc,
+                        lastActivityAt = e.hlc,
                         history = old.history + ExpenseChange(e.by, e.hlc, old.data, p.expense),
                     )
                 }
-                is Payload.ExpenseDeleted -> {
-                    deleted += p.expenseId
-                    expenses.remove(p.expenseId)
+                is Payload.ExpenseDeleted -> expenses[p.expenseId]?.let { old ->
+                    expenses[p.expenseId] = old.copy(
+                        deletedBy = e.by,
+                        deletedAt = e.hlc,
+                        lastActivityAt = e.hlc,
+                        history = old.history + ExpenseChange(e.by, e.hlc, old.data, old.data, ExpenseChange.Kind.Deleted),
+                    )
+                }
+                is Payload.ExpenseRestored -> expenses[p.expenseId]?.let { old ->
+                    expenses[p.expenseId] = old.copy(
+                        deletedBy = null,
+                        deletedAt = null,
+                        lastActivityAt = e.hlc,
+                        history = old.history + ExpenseChange(e.by, e.hlc, old.data, old.data, ExpenseChange.Kind.Restored),
+                    )
                 }
                 is Payload.SettlementRecorded -> settlements +=
                     Settlement(p.settlementId, p.from, p.to, p.amount, p.note, e.by, e.hlc)
@@ -103,6 +127,7 @@ object Ledger {
 
         var totalSpent = 0L
         for (x in expenses.values) {
+            if (x.isDeleted) continue
             val shares = try {
                 SplitCalculator.owedShares(x.data.amount, x.data.paidBy, x.data.split)
             } catch (ex: IllegalArgumentException) {
@@ -123,7 +148,7 @@ object Ledger {
             groupName = groupName,
             currency = currency,
             members = members,
-            expenses = expenses.values.sortedByDescending { it.lastEditedAt },
+            expenses = expenses.values.sortedByDescending { it.lastActivityAt },
             settlements = settlements.reversed(),
             balances = balances,
             totalSpent = totalSpent,

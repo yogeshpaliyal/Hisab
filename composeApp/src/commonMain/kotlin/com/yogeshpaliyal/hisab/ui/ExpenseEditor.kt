@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
@@ -35,6 +36,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yogeshpaliyal.hisab.core.Changes
 import com.yogeshpaliyal.hisab.core.Expense
+import com.yogeshpaliyal.hisab.core.ExpenseChange
 import com.yogeshpaliyal.hisab.core.ExpenseData
 import com.yogeshpaliyal.hisab.core.LedgerState
 import com.yogeshpaliyal.hisab.core.Money
@@ -58,6 +60,7 @@ fun ExpenseEditor(
     onDismiss: () -> Unit,
     onSave: suspend (ExpenseData) -> String?,
     onDelete: (suspend () -> String?)?,
+    onRestore: (suspend () -> String?)? = null,
 ) {
     val members = remember(ledger.members) { ledger.members.values.sortedBy { it.name.lowercase() } }
     val data = existing?.data
@@ -92,7 +95,10 @@ fun ExpenseEditor(
         }
     }
     var error by remember { mutableStateOf<String?>(null) }
+    var confirmDelete by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val deleted = existing?.isDeleted == true
+    fun who(id: String) = if (id == myId) "you" else ledger.nameOf(id)
 
     /** The split as entered, or null if a number in it can't be read. */
     fun buildSplit(): Split? = when (mode) {
@@ -119,7 +125,29 @@ fun ExpenseEditor(
                 Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(if (existing == null) "Add expense" else "Edit expense", style = MaterialTheme.typography.headlineMedium)
+                Text(
+                    when {
+                        existing == null -> "Add expense"
+                        deleted -> "Deleted expense"
+                        else -> "Edit expense"
+                    },
+                    style = MaterialTheme.typography.headlineMedium,
+                )
+                if (deleted && existing != null) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            "Deleted by ${who(existing.deletedBy!!)} ${existing.deletedAt?.let { timeAgo(it.wallMillis, now) }.orEmpty()}. " +
+                                "It doesn't count in balances. Restore it to bring it back.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(14.dp),
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = description, onValueChange = { description = it; error = null },
                     label = { Text("What for?") }, placeholder = { Text("Groceries") },
@@ -249,9 +277,18 @@ fun ExpenseEditor(
                     ExpenseHistory(existing, ledger, myId, now)
                 }
 
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                if (deleted) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = onDismiss) { Text("Close") }
+                        Button(
+                            onClick = { onRestore?.let { r -> scope.launch { error = r() ?: run { onDismiss(); null } } } },
+                            shape = RoundedCornerShape(50),
+                            modifier = Modifier.height(52.dp),
+                        ) { Text("Restore", style = MaterialTheme.typography.titleMedium) }
+                    }
+                } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     if (onDelete != null) {
-                        TextButton(onClick = { scope.launch { error = onDelete() ?: run { onDismiss(); null } } }) {
+                        TextButton(onClick = { confirmDelete = true }) {
                             Text("Delete", color = MaterialTheme.colorScheme.error)
                         }
                         androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
@@ -277,6 +314,33 @@ fun ExpenseEditor(
             }
         }
     }
+
+    if (confirmDelete && existing != null && onDelete != null) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            shape = MaterialTheme.shapes.extraLarge,
+            title = { Text("Delete “${existing.data.description}”?") },
+            text = {
+                Text(
+                    "${Money.format(existing.data.amount)} stops counting in balances. It stays in the list, crossed out, " +
+                        "and anyone in the group can restore it. Roommates get a notification.",
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        confirmDelete = false
+                        scope.launch { error = onDelete() ?: run { onDismiss(); null } }
+                    },
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                ) { Text("Delete") }
+            },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Keep it") } },
+        )
+    }
 }
 
 /** Who added this expense and every edit since, newest first, with what changed. */
@@ -287,17 +351,22 @@ private fun ExpenseHistory(expense: Expense, ledger: LedgerState, myId: String, 
         Text("History", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
         expense.history.asReversed().forEachIndexed { index, change ->
             val before = change.before
-            val what = if (before == null) emptyList() else Changes.diff(before, change.after, ::name)
+            val what = if (before == null || change.kind != ExpenseChange.Kind.Edited) emptyList()
+            else Changes.diff(before, change.after, ::name)
             GroupedRowFlat(index, expense.history.size) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        "${if (before == null) "Added" else "Edited"} by ${name(change.by)}",
+                        "${change.kind.name} by ${name(change.by)}",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        if (before == null) "${Money.format(change.after.amount)} · paid by ${name(change.after.paidBy)}"
-                        else what.joinToString("\n").ifEmpty { "No visible change" },
+                        when (change.kind) {
+                            ExpenseChange.Kind.Added -> "${Money.format(change.after.amount)} · paid by ${name(change.after.paidBy)}"
+                            ExpenseChange.Kind.Deleted -> "Stopped counting in balances"
+                            ExpenseChange.Kind.Restored -> "Counts in balances again"
+                            ExpenseChange.Kind.Edited -> what.joinToString("\n").ifEmpty { "No visible change" }
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

@@ -45,6 +45,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -63,6 +64,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yogeshpaliyal.hisab.app.GroupController
@@ -216,6 +218,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
                 if (target == null) controller.addExpense(data) else controller.editExpense(target.id, data)
             },
             onDelete = editing?.let { e -> suspend { controller.deleteExpense(e.id) } },
+            onRestore = editing?.let { e -> suspend { controller.restoreExpense(e.id) } },
         )
     }
 }
@@ -292,12 +295,40 @@ private fun ExpensesTab(
         }
         itemsIndexed(ledger.expenses, key = { _, e -> e.id }) { index, e ->
             val who = if (e.data.paidBy == state.myId) "You" else ledger.nameOf(e.data.paidBy)
-            val editor = if (e.lastEditedBy == state.myId) "you" else ledger.nameOf(e.lastEditedBy)
-            val edited = if (e.isEdited) " · edited by $editor ${timeAgo(e.lastEditedAt.wallMillis, now)}" else ""
+            fun name(id: String) = if (id == state.myId) "you" else ledger.nameOf(id)
+            val subtitle = when {
+                e.isDeleted -> "Deleted by ${name(e.deletedBy!!)} ${e.deletedAt?.let { timeAgo(it.wallMillis, now) }.orEmpty()} · tap to restore"
+                e.isEdited -> "$who paid · edited by ${name(e.lastEditedBy)} ${timeAgo(e.lastEditedAt.wallMillis, now)}"
+                else -> "$who paid · ${timeAgo(e.data.spentAtMillis, now)}"
+            }
+            val strike = if (e.isDeleted) TextDecoration.LineThrough else TextDecoration.None
+            val muted = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)
             GroupedRow(index, ledger.expenses.size, modifier = Modifier.animateItem(), onClick = { onOpen(e) }) {
                 Avatar(e.data.description, e.id, shape = MaterialTheme.shapes.small)
-                TwoLines(e.data.description, "$who paid · ${timeAgo(e.data.spentAtMillis, now)}$edited")
-                Text(Money.format(e.data.amount), style = MaterialTheme.typography.titleMedium)
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        e.data.description,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                        textDecoration = strike,
+                        color = if (e.isDeleted) muted else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (e.isDeleted) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    Money.format(e.data.amount),
+                    style = MaterialTheme.typography.titleMedium,
+                    textDecoration = strike,
+                    color = if (e.isDeleted) muted else MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
     }
@@ -312,6 +343,7 @@ private fun BalancesTab(
 ) {
     val ledger = state.ledger
     val suggestions = remember(ledger) { SettleUp.suggest(ledger.balances) }
+    var confirmPaid by remember { mutableStateOf<com.yogeshpaliyal.hisab.core.Transfer?>(null) }
     val members = ledger.members.values.sortedBy { it.name.lowercase() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
         item {
@@ -349,7 +381,7 @@ private fun BalancesTab(
                         )
                         Text(Money.format(t.amount), style = MaterialTheme.typography.titleLarge)
                     }
-                    FilledTonalButton(onClick = { onRecordPayment(t.from, t.to, t.amount) }) { Text("Paid") }
+                    FilledTonalButton(onClick = { confirmPaid = t }) { Text("Paid") }
                 }
             }
         }
@@ -385,6 +417,23 @@ private fun BalancesTab(
                 }
             }
         }
+    }
+    confirmPaid?.let { t ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { confirmPaid = null },
+            shape = MaterialTheme.shapes.extraLarge,
+            title = { Text("Record this payment?") },
+            text = {
+                Text(
+                    "${ledger.nameOf(t.from)} paid ${ledger.nameOf(t.to)} ${Money.format(t.amount)} outside the app " +
+                        "(cash or UPI). Balances update for everyone in the group.",
+                )
+            },
+            confirmButton = {
+                Button(onClick = { confirmPaid = null; onRecordPayment(t.from, t.to, t.amount) }) { Text("Record payment") }
+            },
+            dismissButton = { TextButton(onClick = { confirmPaid = null }) { Text("Cancel") } },
+        )
     }
 }
 

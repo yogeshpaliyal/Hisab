@@ -49,10 +49,18 @@ sealed interface Payload {
     @SerialName("expense_edited")
     data class ExpenseEdited(val expenseId: String, val expense: ExpenseData) : Payload
 
-    /** Deletes are final: a delete beats any edit, before or after it. */
+    /**
+     * Soft delete: the expense stays (shown crossed out) but stops counting. Edits made to a
+     * deleted expense don't bring it back; only [ExpenseRestored] does. Between a delete and a
+     * restore of the same expense, the later one (by HLC) wins.
+     */
     @Serializable
     @SerialName("expense_deleted")
     data class ExpenseDeleted(val expenseId: String) : Payload
+
+    @Serializable
+    @SerialName("expense_restored")
+    data class ExpenseRestored(val expenseId: String) : Payload
 
     /** "from paid to" outside the app (cash/UPI), recorded so balances move. */
     @Serializable

@@ -46,6 +46,10 @@ object Changes {
                     val old = known[p.expenseId]?.data
                     lines += "$who deleted ${old?.description ?: "an expense"}" + (old?.let { " · ${Money.format(it.amount)}" } ?: "")
                 }
+                is Payload.ExpenseRestored -> if (!mine) {
+                    val old = known[p.expenseId]?.data
+                    lines += "$who restored ${old?.description ?: "an expense"}" + (old?.let { " · ${Money.format(it.amount)}" } ?: "")
+                }
                 is Payload.SettlementRecorded -> if (!mine) {
                     lines += "${name(p.from)} paid ${name(p.to)} ${Money.format(p.amount)}" +
                         if (e.by != p.from) " (recorded by $who)" else ""

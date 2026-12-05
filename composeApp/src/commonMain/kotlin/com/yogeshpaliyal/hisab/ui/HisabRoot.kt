@@ -231,7 +231,7 @@ private fun GroupListScreen(
                     Avatar(g.name, g.groupId, size = 52.dp, shape = MaterialTheme.shapes.medium)
                     TwoLines(
                         title = state.ledger.groupName ?: g.name,
-                        subtitle = "${state.ledger.members.size} people · ${state.ledger.expenses.size} expenses",
+                        subtitle = "${state.ledger.members.size} people · ${state.ledger.expenses.count { !it.isDeleted }} expenses",
                     )
                     Column(horizontalAlignment = Alignment.End) {
                         Text(

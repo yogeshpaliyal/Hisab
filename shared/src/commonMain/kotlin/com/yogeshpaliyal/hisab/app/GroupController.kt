@@ -142,6 +142,7 @@ class GroupController internal constructor(
     suspend fun addExpense(data: ExpenseData): String? = change { replica.addExpense(data) }
     suspend fun editExpense(id: String, data: ExpenseData): String? = change { replica.editExpense(id, data) }
     suspend fun deleteExpense(id: String): String? = change { replica.deleteExpense(id) }
+    suspend fun restoreExpense(id: String): String? = change { replica.restoreExpense(id) }
     suspend fun recordPayment(from: String, to: String, amount: Paise): String? =
         change { replica.recordSettlement(from, to, amount) }
     suspend fun announceName(name: String): String? = change { replica.setMyName(name) }

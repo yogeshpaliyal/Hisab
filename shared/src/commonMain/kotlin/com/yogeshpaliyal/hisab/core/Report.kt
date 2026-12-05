@@ -36,6 +36,7 @@ object Reports {
         var total = 0L
         var count = 0
         for (e in ledger.expenses) {
+            if (e.isDeleted) continue
             val at = e.data.spentAtMillis
             if (fromMillis != null && at < fromMillis) continue
             if (toMillis != null && at >= toMillis) continue
