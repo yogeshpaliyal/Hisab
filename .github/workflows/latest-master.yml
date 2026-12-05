@@ -69,9 +69,26 @@ jobs:
 
           Installs as \"Hisab Debug\" (com.yogeshpaliyal.hisab.debug), next to the release version. Signed with the repo's debug keystore, so it updates over earlier builds from this release."
 
+          # update.json: what the in-app updater reads. Fetched from github.com downloads, not
+          # the GitHub API, whose 60-requests-an-hour limit per IP runs out behind shared ISP IPs.
+          python3 - > update.json <<'PY'
+          import json, os
+          sha = os.environ["GITHUB_SHA"]
+          repo = os.environ["GITHUB_REPOSITORY"]
+          print(json.dumps({
+              "version": "build " + sha[:7],
+              "commit": sha,
+              # Title as the first bullet, then the commit body (its "- " lines show in the app).
+              "notes": "- " + os.environ.get("COMMIT_MSG", "").strip(),
+              "apk": f"https://github.com/{repo}/releases/download/latest-master/hisab-debug.apk",
+              "size": os.path.getsize("hisab-debug.apk"),
+          }))
+          PY
+          cat update.json
+
           # Recreate the release so the tag always points at the newest commit.
           gh release delete latest-master --cleanup-tag --yes || true
-          gh release create latest-master hisab-debug.apk \
+          gh release create latest-master hisab-debug.apk update.json \
             --title "Latest master" \
             --notes "$NOTES" \
             --target "$GITHUB_SHA" \

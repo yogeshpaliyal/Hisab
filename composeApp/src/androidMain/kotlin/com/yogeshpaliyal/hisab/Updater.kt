@@ -72,7 +72,17 @@ class Updater private constructor(private val context: Context) {
                         if (prefs.getString("dismissed", null) != info.version || !quiet) _state.value = UpdateState.Available(info)
                     }
                 },
-                onFailure = { if (!quiet) _state.value = UpdateState.Failed("Couldn't check for updates. Are you online?") },
+                onFailure = { e ->
+                    if (!quiet) {
+                        val reason = when (e) {
+                            is java.net.UnknownHostException -> "No internet connection, or github.com is blocked on this network."
+                            is java.net.SocketTimeoutException -> "GitHub took too long to answer. Try again."
+                            is javax.net.ssl.SSLException -> "Secure connection to GitHub failed (${e.message})."
+                            else -> e.message ?: e::class.simpleName.orEmpty()
+                        }
+                        _state.value = UpdateState.Failed("Couldn't check for updates: $reason")
+                    }
+                },
             )
         }
     }
@@ -141,19 +151,63 @@ class Updater private constructor(private val context: Context) {
     @Serializable
     private data class Saved(val version: String, val notes: String, val size: Long, val url: String)
 
+    @Serializable
+    private data class UpdateJson(
+        val version: String,
+        val commit: String? = null,
+        val notes: String = "",
+        val apk: String,
+        val size: Long = 0,
+    )
+
+    /**
+     * The newest build's update.json, published next to its APK. Downloaded from github.com
+     * (a CDN), not the GitHub API: the API allows 60 requests an hour per IP address, which
+     * runs out quickly behind the shared IPs many Indian ISPs and mobile networks use.
+     */
     private fun fetchRelease(): Release? {
-        val path = if (BuildConfig.DEBUG) "releases/tags/latest-master" else "releases/latest"
-        val conn = URL("https://api.github.com/repos/$REPO/$path").openConnection() as HttpURLConnection
-        conn.setRequestProperty("Accept", "application/vnd.github+json")
-        conn.setRequestProperty("User-Agent", "Hisab-Android")
-        conn.connectTimeout = 15_000
-        conn.readTimeout = 15_000
-        return try {
-            if (conn.responseCode == 404) null
-            else json.decodeFromString(Release.serializer(), conn.inputStream.bufferedReader().readText())
-        } finally {
-            conn.disconnect()
+        val base = "https://github.com/$REPO/releases"
+        val url = if (BuildConfig.DEBUG) "$base/download/latest-master/update.json" else "$base/latest/download/update.json"
+        val text = httpGet(url)
+        if (text != null) {
+            val u = json.decodeFromString(UpdateJson.serializer(), text)
+            val name = u.apk.substringAfterLast('/')
+            return Release(
+                tag = if (BuildConfig.DEBUG) "latest-master" else "v${u.version}",
+                body = u.notes,
+                target = u.commit,
+                assets = listOf(Asset(name, u.apk, u.size)),
+            )
         }
+        // Builds published before update.json existed: ask the API.
+        val path = if (BuildConfig.DEBUG) "releases/tags/latest-master" else "releases/latest"
+        val api = httpGet("https://api.github.com/repos/$REPO/$path", accept = "application/vnd.github+json") ?: return null
+        return json.decodeFromString(Release.serializer(), api)
+    }
+
+    /** GET as text, following redirects; null on 404. Throws with a readable reason otherwise. */
+    private fun httpGet(url: String, accept: String? = null): String? {
+        var current = url
+        repeat(5) {
+            val conn = URL(current).openConnection() as HttpURLConnection
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("User-Agent", "Hisab-Android")
+            accept?.let { conn.setRequestProperty("Accept", it) }
+            conn.connectTimeout = 15_000
+            conn.readTimeout = 15_000
+            try {
+                when (val code = conn.responseCode) {
+                    in 200..299 -> return conn.inputStream.bufferedReader().readText()
+                    in 300..399 -> current = conn.getHeaderField("Location") ?: throw IllegalStateException("redirect without location")
+                    404 -> return null
+                    403, 429 -> throw IllegalStateException("GitHub is limiting requests from your network right now (HTTP $code). Try again in a while.")
+                    else -> throw IllegalStateException("GitHub answered HTTP $code")
+                }
+            } finally {
+                conn.disconnect()
+            }
+        }
+        throw IllegalStateException("Too many redirects")
     }
 
     private fun isNewer(release: Release): Boolean =
