@@ -1,10 +1,34 @@
-<img src="docs/logo.svg" width="96" alt="Hisab logo: a coin cut into three by an equals sign">
+<p align="center"><img src="docs/social-card.jpg" alt="Hisab: split expenses with roommates, shown with the Expenses tab and the Sync tab on two phones" width="100%"></p>
 
-# Hisab
+<h1 align="center"><img src="docs/logo.svg" width="44" align="center" alt=""> Hisab: Split Expenses With Roommates</h1>
 
-Share expenses with your roommates, with no account and no server. Everyone's phone keeps its own copy, and phones sync directly with each other over your Wi-Fi.
+<p align="center"><b>Add an expense, and every roommate's phone has it. No account, no server.</b><br>
+Phones sync directly over Wi-Fi, Bluetooth, or a file sent on WhatsApp.</p>
 
-Android and iPhone, built with Kotlin Multiplatform and Compose Multiplatform.
+<p align="center">
+  <a href="https://github.com/yogeshpaliyal/Hisab/releases/latest"><b>⬇ Download the latest APK</b></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/yogeshpaliyal/Hisab/releases/latest"><img src="https://img.shields.io/github/v/release/yogeshpaliyal/Hisab?label=latest&style=flat-square" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 8.0 and later">
+  <img src="https://img.shields.io/badge/server-none-006C4C?style=flat-square" alt="No server">
+  <img src="https://img.shields.io/badge/account-none-006C4C?style=flat-square" alt="No account">
+  <img src="https://img.shields.io/badge/Kotlin-Multiplatform-7F52FF?style=flat-square&logo=kotlin&logoColor=white" alt="Kotlin Multiplatform">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/yogeshpaliyal/Hisab?style=flat-square" alt="License"></a>
+  <a href="https://github.com/sponsors/yogeshpaliyal"><img src="https://img.shields.io/github/sponsors/yogeshpaliyal?label=sponsor&logo=githubsponsors&style=flat-square&color=EA4AAA" alt="Sponsor on GitHub"></a>
+</p>
+
+---
+
+## What is Hisab?
+
+Hisab (हिसाब, "the accounts") keeps track of what you and your roommates spend and who owes whom. There's
+**no sign-up and no server**: every phone keeps its own copy of the group, and phones bring each other up to
+date whenever they're near each other, on the same Wi-Fi, over Bluetooth, or with a small encrypted file sent
+on WhatsApp. Changes even travel through a roommate: if A meets B, and later B meets C, C gets A's changes.
+
+Android today, with an iPhone app on the way. Built with Kotlin Multiplatform and Compose Multiplatform.
 
 ## What it does
 
