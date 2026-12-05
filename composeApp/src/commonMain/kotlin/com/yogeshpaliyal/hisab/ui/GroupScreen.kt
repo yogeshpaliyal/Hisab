@@ -518,7 +518,13 @@ private fun RecordPaymentDialog(
     val people = ledger.members.values.sortedBy { it.name.lowercase() }
     fun label(id: String) = if (id == state.myId) "You" else ledger.nameOf(id)
     var from by remember { mutableStateOf(initial.from) }
-    var to by remember { mutableStateOf(initial.to) }
+    // Never the payer; with just one other person, pick them.
+    var to by remember {
+        mutableStateOf(
+            initial.to.takeIf { it.isNotEmpty() && it != initial.from }
+                ?: people.filter { it.id != initial.from }.singleOrNull()?.id.orEmpty(),
+        )
+    }
     var amount by remember {
         mutableStateOf(if (initial.amount > 0) Money.format(initial.amount).removePrefix("₹").replace(",", "") else "")
     }
@@ -536,14 +542,21 @@ private fun RecordPaymentDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    people.forEach { m -> SelectChip(from == m.id, label(m.id), { from = m.id; error = null }) }
+                    people.forEach { m ->
+                        SelectChip(from == m.id, label(m.id), {
+                            from = m.id
+                            if (to == m.id) to = people.filter { it.id != m.id }.singleOrNull()?.id.orEmpty()
+                            error = null
+                        })
+                    }
                 }
                 Text("To whom?", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                 androidx.compose.foundation.layout.FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    people.forEach { m -> SelectChip(to == m.id, label(m.id), { to = m.id; error = null }) }
+                    // The payer isn't offered here: you can't pay yourself.
+                    people.filter { it.id != from }.forEach { m -> SelectChip(to == m.id, label(m.id), { to = m.id; error = null }) }
                 }
                 androidx.compose.material3.OutlinedTextField(
                     value = amount,
