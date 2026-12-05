@@ -66,6 +66,7 @@ import com.yogeshpaliyal.hisab.app.GroupController
 import com.yogeshpaliyal.hisab.app.GroupUiState
 import com.yogeshpaliyal.hisab.app.HisabApp
 import com.yogeshpaliyal.hisab.app.ImportResult
+import com.yogeshpaliyal.hisab.app.PeerStatus
 import com.yogeshpaliyal.hisab.core.Expense
 import com.yogeshpaliyal.hisab.core.Money
 import com.yogeshpaliyal.hisab.core.SettleUp
@@ -83,6 +84,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, onBack: () -> Unit) 
     var editing by remember { mutableStateOf<Expense?>(null) }
     var adding by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val sharing = rememberFileSharing(onPicked = {})
@@ -151,7 +153,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, onBack: () -> Unit) 
             ) { t ->
                 when (t) {
                     GroupTab.Expenses -> ExpensesTab(state, now, onOpen = { editing = it })
-                    GroupTab.Balances -> BalancesTab(state, onReport = { reporting = true }) { from, to, amount ->
+                    GroupTab.Balances -> BalancesTab(state, onReport = { reporting = true }, onRenameMe = { renaming = true }) { from, to, amount ->
                         scope.launch {
                             val error = controller.recordPayment(from, to, amount)
                             snackbar.showSnackbar(error ?: "Payment recorded")
@@ -163,6 +165,9 @@ fun GroupScreen(app: HisabApp, controller: GroupController, onBack: () -> Unit) 
         }
     }
 
+    if (renaming) {
+        RenameMeDialog(app, onDismiss = { renaming = false })
+    }
     if (reporting) {
         ReportSheet(state, nowMillis = app.now(), onDismiss = { reporting = false })
     }
@@ -255,7 +260,12 @@ private fun ExpensesTab(state: GroupUiState, now: Long, onOpen: (Expense) -> Uni
 }
 
 @Composable
-private fun BalancesTab(state: GroupUiState, onReport: () -> Unit, onRecordPayment: (String, String, Long) -> Unit) {
+private fun BalancesTab(
+    state: GroupUiState,
+    onReport: () -> Unit,
+    onRenameMe: () -> Unit,
+    onRecordPayment: (String, String, Long) -> Unit,
+) {
     val ledger = state.ledger
     val suggestions = remember(ledger) { SettleUp.suggest(ledger.balances) }
     val members = ledger.members.values.sortedBy { it.name.lowercase() }
@@ -302,9 +312,10 @@ private fun BalancesTab(state: GroupUiState, onReport: () -> Unit, onRecordPayme
         item { SectionTitle("Everyone") }
         itemsIndexed(members, key = { _, m -> m.id }) { index, m ->
             val bal = ledger.balances[m.id] ?: 0
-            GroupedRow(index, members.size) {
+            val isMe = m.id == state.myId
+            GroupedRow(index, members.size, onClick = if (isMe) onRenameMe else null) {
                 Avatar(m.name, m.id)
-                TwoLines(if (m.id == state.myId) "${m.name} (you)" else m.name, null)
+                TwoLines(if (isMe) "${m.name} (you)" else m.name, if (isMe) "Tap to change your name" else null)
                 Text(
                     when {
                         bal > 0 -> "gets ${Money.format(bal)}"
@@ -405,25 +416,38 @@ private fun SyncTab(
             }
         }
 
-        // Roommates' phones
-        item { SectionTitle("Phones") }
-        if (state.peers.isEmpty()) {
+        // Roommates: everyone in the group, who's nearby now, last sync
+        val others = roommates(state)
+        item { SectionTitle("Roommates") }
+        if (others.isEmpty()) {
             item {
                 Text(
-                    if (state.syncOn) "Looking… Keep Hisab open on your roommates' phones too, with this group showing."
-                    else "Turn on sync to look for phones.",
+                    "Nobody else yet. Invite a roommate with the code below.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 28.dp),
                 )
             }
         }
-        itemsIndexed(state.peers, key = { _, p -> p.shortId }) { index, p ->
-            val via = p.seenVia.joinToString(" + ") { it.label }.ifEmpty { "not seen yet" }
-            val last = p.lastSyncedAtMillis?.let { "synced ${timeAgo(it, now)}" } ?: "not synced yet"
-            GroupedRow(index, state.peers.size) {
-                Avatar(p.name ?: "?", p.shortId)
-                TwoLines(p.name ?: "A phone in this group", "$via · $last\n${p.lastResult}")
+        itemsIndexed(others, key = { _, r -> r.key }) { index, r ->
+            val p = r.peer
+            val reach = p?.viaNow?.joinToString(" + ") { it.label }
+            val last = p?.lastSyncedAtMillis?.let { "synced ${timeAgo(it, now)}" } ?: "not synced yet"
+            val line1 = if (p?.nearbyNow == true) "Nearby now · $reach · $last"
+            else if (p?.lastSyncedAtMillis != null) "Not nearby · last $last" else "Not nearby · $last"
+            GroupedRow(index, others.size) {
+                Box {
+                    Avatar(r.name, r.key)
+                    if (p?.nearbyNow == true) {
+                        Box(
+                            Modifier.align(Alignment.BottomEnd).size(14.dp)
+                                .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(7.dp))
+                                .padding(2.dp)
+                                .background(MoneyColors.positive(), RoundedCornerShape(5.dp)),
+                        )
+                    }
+                }
+                TwoLines(r.name, if (p != null && p.lastResult.isNotEmpty() && p.lastResult != "Found") "$line1\n${p.lastResult}" else line1)
             }
         }
 
@@ -491,4 +515,27 @@ private fun SyncTab(
     importOutcome?.let { r ->
         ImportOutcomeDialog(r, onDismiss = { importOutcome = null }, onOpen = { importOutcome = null })
     }
+}
+
+/** A roommate row on the Sync tab: a group member, a phone we found, or both. */
+private data class Roommate(val key: String, val name: String, val peer: PeerStatus?)
+
+/**
+ * Everyone in the group except me, matched with the phones seen nearby (a phone's short id
+ * is the start of its owner's member id, so names show before the first sync). Phones not
+ * yet in the member list show as "New phone". Nearby ones first.
+ */
+private fun roommates(state: GroupUiState): List<Roommate> {
+    val peers = state.peers.associateBy { it.shortId }
+    val members = state.ledger.members.values.filter { it.id != state.myId }
+    val known = members.map { m ->
+        val peer = peers[m.id.take(8)]
+        Roommate(m.id, m.name, peer)
+    }
+    val memberShortIds = members.map { it.id.take(8) }.toSet()
+    val strangers = state.peers.filter { it.shortId !in memberShortIds }
+        .map { Roommate(it.shortId, it.name ?: "New phone (syncing…)", it) }
+    return (known + strangers).sortedWith(
+        compareByDescending<Roommate> { it.peer?.nearbyNow == true }.thenBy { it.name.lowercase() },
+    )
 }

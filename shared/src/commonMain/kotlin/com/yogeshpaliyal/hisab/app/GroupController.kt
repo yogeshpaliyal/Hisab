@@ -53,7 +53,11 @@ data class PeerStatus(
     val lastSyncedAtMillis: Long?,
     val lastResult: String,
     val seenVia: Set<Via>,
-)
+    /** How the phone can be reached right now; empty = not nearby. */
+    val viaNow: Set<Via> = emptySet(),
+) {
+    val nearbyNow: Boolean get() = viaNow.isNotEmpty()
+}
 
 data class GroupUiState(
     val info: GroupInfo,
@@ -176,8 +180,11 @@ class GroupController internal constructor(
 
     private suspend fun refresh() {
         val ledger = lock.withLock { replica.state() }
+        val reachable = wifiPeers.keys.associateWith { setOf(Via.Wifi) }.toMutableMap()
+        nearbyEndpoints.values.forEach { id -> reachable[id] = (reachable[id] ?: emptySet()) + Via.Nearby }
+        val peers = status.values.map { it.copy(viaNow = reachable[it.shortId] ?: emptySet()) }
         _state.update {
-            it.copy(ledger = ledger, peers = status.values.sortedBy { p -> p.name ?: p.shortId })
+            it.copy(ledger = ledger, peers = peers.sortedBy { p -> p.name ?: p.shortId })
         }
     }
 
@@ -214,6 +221,7 @@ class GroupController internal constructor(
             nearbyLinks.values.forEach { it.close() }
             nearbyLinks.clear()
             nearbyDialing.clear()
+            refresh()
         }
     }
 
@@ -270,7 +278,7 @@ class GroupController internal constructor(
 
             override fun onPeerLost(serviceName: String) {
                 val shortId = shortIdOf(serviceName) ?: return
-                scope.launch { wifiPeers.remove(shortId) }
+                scope.launch { wifiPeers.remove(shortId); refresh() }
             }
 
             override fun onError(message: String) {
@@ -317,7 +325,7 @@ class GroupController internal constructor(
             }
 
             override fun onEndpointLost(endpointId: String) {
-                scope.launch { nearbyEndpoints.remove(endpointId) }
+                scope.launch { nearbyEndpoints.remove(endpointId); refresh() }
             }
 
             override fun onConnected(endpointId: String, endpointName: String) {

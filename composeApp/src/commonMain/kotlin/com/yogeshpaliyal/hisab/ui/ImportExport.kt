@@ -207,3 +207,20 @@ fun JoinDialog(app: HisabApp, onDismiss: () -> Unit, onJoined: (groupId: String)
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
+
+/** Change your own name; it's sent to every group you're in. */
+@Composable
+fun RenameMeDialog(app: HisabApp, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    TextInputDialog(
+        title = "Your name",
+        label = "What roommates call you",
+        placeholder = app.defaultName,
+        confirm = "Save",
+        initial = app.device.value?.name.orEmpty(),
+        supporting = "Changes your name in all your groups. Roommates see it after their next sync.",
+        onDismiss = onDismiss,
+        onConfirmSuspend = { name -> app.renameMe(name).also { if (it == null) onDismiss() } },
+        scope = scope,
+    )
+}

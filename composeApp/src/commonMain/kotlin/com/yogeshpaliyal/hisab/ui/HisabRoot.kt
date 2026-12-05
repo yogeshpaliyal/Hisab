@@ -32,6 +32,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
@@ -141,6 +142,7 @@ private fun GroupListScreen(app: HisabApp, groups: List<GroupInfo>, onOpen: (Gro
     var creating by remember { mutableStateOf(false) }
     var joining by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf(false) }
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     val me by app.device.collectAsState()
 
@@ -149,6 +151,9 @@ private fun GroupListScreen(app: HisabApp, groups: List<GroupInfo>, onOpen: (Gro
         topBar = {
             LargeTopAppBar(
                 title = { Text(me?.name?.let { "Hi, $it" } ?: "Hisab") },
+                actions = {
+                    IconButton(onClick = { renaming = true }) { Icon(Icons.Default.Person, "Change your name") }
+                },
                 scrollBehavior = scrollBehavior,
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
@@ -232,6 +237,9 @@ private fun GroupListScreen(app: HisabApp, groups: List<GroupInfo>, onOpen: (Gro
         }
     }
 
+    if (renaming) {
+        RenameMeDialog(app, onDismiss = { renaming = false })
+    }
     if (importing) {
         ImportDialog(app, onDismiss = { importing = false }, onImported = { result ->
             importing = false

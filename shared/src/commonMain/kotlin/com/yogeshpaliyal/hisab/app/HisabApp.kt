@@ -79,6 +79,16 @@ class HisabApp(private val deps: PlatformDeps) {
         _device.value = updated
     }
 
+    /** Renames you here and in every group; roommates see it after their next sync. */
+    suspend fun renameMe(name: String): String? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return "Enter a name"
+        if (trimmed == _device.value?.name) return null
+        setMyName(trimmed)
+        _groups.value.forEach { controller(it).announceName(trimmed) }
+        return null
+    }
+
     fun createGroup(name: String): GroupInfo {
         val me = requireNotNull(_device.value) { "Set your name first" }
         val info = GroupInfo(randomId(), name.trim().ifEmpty { "Our flat" }, deps.crypto.generateKey(), now())
