@@ -141,7 +141,6 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
                 actions = {
-                    IconButton(onClick = shareUpdates) { Icon(Icons.Default.Share, "Send updates") }
                     SyncButton(syncing = state.syncingNow, onClick = { controller.syncNow() })
                     Box {
                         IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "More") }

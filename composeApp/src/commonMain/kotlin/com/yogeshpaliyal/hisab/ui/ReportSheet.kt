@@ -1,6 +1,14 @@
 package com.yogeshpaliyal.hisab.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.Icons
+import androidx.compose.material3.Icon
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Button
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -92,6 +100,48 @@ fun ReportSheet(state: GroupUiState, nowMillis: Long, onDismiss: () -> Unit) {
         )
     }
     fun name(id: String) = if (id == state.myId) "You" else state.ledger.nameOf(id)
+    val exporter = rememberReportExporter()
+    val groupName = state.ledger.groupName ?: state.info.name
+    fun pdf(): PdfReport {
+        val from = range.from?.atStartOfDayIn(tz)?.toEpochMilliseconds()
+        val to = range.toExclusive?.atStartOfDayIn(tz)?.toEpochMilliseconds()
+        // Names as everyone knows them (not "You"): the PDF is for sharing.
+        fun real(id: String) = state.ledger.nameOf(id)
+        return PdfReport(
+            groupName = groupName,
+            rangeLabel = range.label(),
+            generatedOn = today.short(),
+            totalSpent = Money.format(report.totalSpent),
+            summary = "${report.expenseCount} expenses · ${report.rows.count { it.share > 0 }} people · ${Money.format(report.averagePerPerson)} per person on average",
+            people = report.rows.map { row ->
+                PdfPerson(
+                    name = real(row.memberId),
+                    spent = Money.format(row.share),
+                    paid = Money.format(row.paid),
+                    difference = when {
+                        row.net > 0 -> "+" + Money.format(row.net)
+                        row.net < 0 -> "−" + Money.format(-row.net)
+                        else -> "0"
+                    },
+                    tone = row.net.compareTo(0),
+                )
+            },
+            expenses = state.ledger.expenses
+                .filter { !it.isDeleted && (from == null || it.data.spentAtMillis >= from) && (to == null || it.data.spentAtMillis < to) }
+                .sortedBy { it.data.spentAtMillis }
+                .map { e ->
+                    PdfExpense(
+                        date = Instant.fromEpochMilliseconds(e.data.spentAtMillis).toLocalDateTime(tz).date.short(),
+                        description = e.data.description,
+                        paidBy = real(e.data.paidBy),
+                        amount = Money.format(e.data.amount),
+                    )
+                },
+        )
+    }
+    // Only letters, digits, spaces, dots, dashes and underscores in the file name.
+    val fileName = "Hisab report " + groupName.filter { it.isLetterOrDigit() || it == ' ' || it == '-' || it == '_' }.trim() +
+        " " + today.toString() + ".pdf"
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -106,6 +156,29 @@ fun ReportSheet(state: GroupUiState, nowMillis: Long, onDismiss: () -> Unit) {
             Column {
                 Text("Report", style = MaterialTheme.typography.headlineMedium)
                 Text(range.label(), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            // A branded PDF of this range: totals, per person and every expense.
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(
+                    onClick = { exporter.share(pdf(), fileName) },
+                    enabled = report.expenseCount > 0,
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Icon(Icons.Default.Share, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Share PDF")
+                }
+                FilledTonalButton(
+                    onClick = { exporter.save(pdf(), fileName) },
+                    enabled = report.expenseCount > 0,
+                    modifier = Modifier.weight(1f).height(48.dp),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Icon(Icons.Default.KeyboardArrowDown, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Download")
+                }
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Period.entries.forEach { p ->
