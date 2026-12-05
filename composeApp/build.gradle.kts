@@ -63,8 +63,8 @@ android {
         minSdk = 26
         targetSdk = 36
         // Bumped by the "Release" GitHub workflow; don't edit by hand unless you mean it.
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.1.1"
         // The commit this was built from (set by GitHub Actions); debug builds use it to
         // know whether a newer "Latest master" build exists. Empty for local builds.
         buildConfigField("String", "GIT_SHA", "\"${System.getenv("GITHUB_SHA").orEmpty()}\"")
