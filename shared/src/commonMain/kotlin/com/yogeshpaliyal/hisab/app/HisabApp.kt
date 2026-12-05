@@ -48,8 +48,8 @@ enum class GroupSetup {
 
 /** Who a device is in a group, picked after joining. */
 sealed interface DeviceChoice {
-    /** A new person: this phone's own identity. */
-    data object New : DeviceChoice
+    /** A new person: this phone's own identity, called [name] in this group (null = their usual name). */
+    data class New(val name: String? = null) : DeviceChoice
     /** Someone already in the group (or added without the app); needs approval. */
     data class Existing(val id: String) : DeviceChoice
     /** A household device that isn't a person; needs approval. */
@@ -68,6 +68,8 @@ data class GroupInfo(
     /** Who this device writes as here, when it isn't the person's own id (another device of someone, or shared). */
     val actingAs: String? = null,
     val setup: GroupSetup = GroupSetup.Done,
+    /** The person's name in this group when it differs from their usual name. */
+    val myName: String? = null,
 )
 
 /**
@@ -135,7 +137,9 @@ class HisabApp(private val deps: PlatformDeps) {
         if (trimmed == _device.value?.name) return null
         setMyName(trimmed)
         // Only where this phone is the person itself (not someone else's device or a shared one).
-        _groups.value.filter { it.actingAs == null && it.setup == GroupSetup.Done }.forEach { controller(it).announceName(trimmed) }
+        // Groups where they picked a different name keep it.
+        _groups.value.filter { it.actingAs == null && it.setup == GroupSetup.Done && it.myName == null }
+            .forEach { controller(it).announceName(trimmed) }
         return null
     }
 
@@ -164,6 +168,18 @@ class HisabApp(private val deps: PlatformDeps) {
         return Result.success(info)
     }
 
+    /** Changes your name in just this group (the others keep your usual name). */
+    suspend fun renameMeInGroup(groupId: String, name: String): String? {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return "Enter your name"
+        val info = _groups.value.firstOrNull { it.groupId == groupId } ?: return "Not in that group"
+        if (info.actingAs?.let { Devices.isShared(it) } == true) return "A shared device has no name of its own in the group"
+        controller(info).announceName(trimmed)?.let { return it }
+        // Only remember a group name for this phone's own identity.
+        if (info.actingAs == null) saveGroup(info.copy(myName = trimmed.takeIf { it != _device.value?.name }))
+        return null
+    }
+
     /** Goes back to "Who's using this device?" (picked the wrong one while waiting). */
     fun resetDeviceChoice(groupId: String) {
         val info = _groups.value.firstOrNull { it.groupId == groupId } ?: return
@@ -176,14 +192,16 @@ class HisabApp(private val deps: PlatformDeps) {
     suspend fun chooseDevice(groupId: String, choice: DeviceChoice): String? {
         val me = _device.value ?: return "Set your name first"
         val info = _groups.value.firstOrNull { it.groupId == groupId } ?: return "Not in that group"
+        val groupName = (choice as? DeviceChoice.New)?.name?.trim()?.takeIf { it.isNotEmpty() }
+        if (choice is DeviceChoice.New && choice.name != null && groupName == null) return "Enter your name"
         val updated = when (choice) {
-            DeviceChoice.New -> info.copy(actingAs = null, setup = GroupSetup.Done)
+            is DeviceChoice.New -> info.copy(actingAs = null, setup = GroupSetup.Done, myName = groupName?.takeIf { it != me.name })
             is DeviceChoice.Existing -> info.copy(actingAs = choice.id, setup = GroupSetup.Waiting)
             DeviceChoice.Shared -> info.copy(actingAs = Devices.sharedId(installId), setup = GroupSetup.Waiting)
         }
         saveGroup(updated)
         val c = controller(updated)
-        if (choice == DeviceChoice.New) c.announceName(me.name)?.let { return it }
+        if (choice is DeviceChoice.New) c.announceName(groupName ?: me.name)?.let { return it }
         c.reload()
         return null
     }

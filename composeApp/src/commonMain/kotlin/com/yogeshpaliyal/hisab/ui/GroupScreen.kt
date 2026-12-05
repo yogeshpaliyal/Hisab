@@ -2,6 +2,9 @@
 
 package com.yogeshpaliyal.hisab.ui
 
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.foundation.text.KeyboardOptions
@@ -121,6 +124,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
     var adding by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    var joinSheetOpen by remember(state.info.groupId) { mutableStateOf(true) }
     var menuOpen by remember { mutableStateOf(false) }
     var renamingGroup by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
@@ -172,7 +176,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
                                 onClick = { menuOpen = false; reporting = true },
                             )
                             DropdownMenuItem(
-                                text = { Text("Your name") },
+                                text = { Text("Your name in this group") },
                                 onClick = { menuOpen = false; renaming = true },
                             )
                             if (updater != null) {
@@ -240,10 +244,24 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
                     onDetails = { scope.launch { pager.animateScrollToPage(GroupTab.Sync.ordinal) } },
                 )
             }
+            if (state.setup == GroupSetup.Choose && !joinSheetOpen) {
+                // Closed the sheet without finishing: a way back to it.
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    shape = MaterialTheme.shapes.large,
+                    onClick = { joinSheetOpen = true },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Finish joining: confirm your name", style = MaterialTheme.typography.titleSmall, modifier = Modifier.weight(1f))
+                        Button(onClick = { joinSheetOpen = true }, shape = MaterialTheme.shapes.large) { Text("Continue") }
+                    }
+                }
+            }
             DeviceSetupCard(
                 state = state,
-                onChoose = { choice -> scope.launch { app.chooseDevice(state.info.groupId, choice)?.let { snackbar.showSnackbar(it) } } },
-                onChange = { scope.launch { app.resetDeviceChoice(state.info.groupId) } },
+                onChange = { scope.launch { app.resetDeviceChoice(state.info.groupId); joinSheetOpen = true } },
             )
             SyncPullBox(syncing = state.syncingNow, onSync = { controller.syncNow() }, modifier = Modifier.fillMaxSize()) {
                 HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
@@ -277,8 +295,31 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
         }
     }
 
+    if (state.setup == GroupSetup.Choose && joinSheetOpen) {
+        JoinSheet(
+            state = state,
+            defaultName = app.device.value?.name.orEmpty(),
+            onChoose = { choice ->
+                scope.launch {
+                    val error = app.chooseDevice(state.info.groupId, choice)
+                    if (error != null) snackbar.showSnackbar(error) else joinSheetOpen = false
+                }
+            },
+            onDismiss = { joinSheetOpen = false },
+        )
+    }
     if (renaming) {
-        RenameMeDialog(app, onDismiss = { renaming = false })
+        TextInputDialog(
+            title = "Your name in this group",
+            label = "Name",
+            placeholder = app.device.value?.name.orEmpty(),
+            confirm = "Save",
+            initial = state.ledger.nameOf(state.myId).takeIf { it != "Unknown" } ?: app.device.value?.name.orEmpty(),
+            supporting = "Only changes it here. Your usual name for other groups is in Settings.",
+            onDismiss = { renaming = false },
+            scope = scope,
+            onConfirmSuspend = { name -> app.renameMeInGroup(state.info.groupId, name).also { if (it == null) renaming = false } },
+        )
     }
     if (renamingGroup) {
         TextInputDialog(
@@ -1126,8 +1167,8 @@ private fun PersonMenu(state: GroupUiState, personId: String, controller: GroupC
 
 /** After joining: who's using this device, then the code to approve while waiting. */
 @Composable
-private fun DeviceSetupCard(state: GroupUiState, onChoose: (DeviceChoice) -> Unit, onChange: () -> Unit) {
-    if (state.setup == GroupSetup.Done) return
+private fun DeviceSetupCard(state: GroupUiState, onChange: () -> Unit) {
+    if (state.setup != GroupSetup.Waiting) return
     val ledger = state.ledger
     Surface(
         color = MaterialTheme.colorScheme.secondaryContainer,
@@ -1136,47 +1177,103 @@ private fun DeviceSetupCard(state: GroupUiState, onChoose: (DeviceChoice) -> Uni
         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            when (state.setup) {
-                GroupSetup.Choose -> {
-                    Text("Who's using this device?", style = MaterialTheme.typography.titleMedium)
-                    if (ledger.groupId == null) {
+            val who = if (state.isSharedDevice) "a shared device" else ledger.nameOf(state.myId)
+            Text("Waiting for approval as $who", style = MaterialTheme.typography.titleMedium)
+            Text(
+                state.myCode?.chunked(3)?.joinToString(" ") ?: "······",
+                style = MaterialTheme.typography.displaySmall,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                "Ask anyone in the group to open Sync, tap Approve a device and type this code. It reaches this device the next time you sync, even through someone else. Meanwhile you can see everything.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            TextButton(onClick = onChange) { Text("Picked the wrong one? Change") }
+        }
+    }
+}
+
+/**
+ * Right after joining: confirm (or change) your name for this group, or, from the small link,
+ * say you're someone already in the group, someone added without the app, or a shared device.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun JoinSheet(state: GroupUiState, defaultName: String, onChoose: (DeviceChoice) -> Unit, onDismiss: () -> Unit) {
+    val ledger = state.ledger
+    var someoneElse by remember { mutableStateOf(false) }
+    var name by remember { mutableStateOf(defaultName) }
+    val groupName = ledger.groupName ?: state.info.name
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        Column(
+            Modifier.padding(horizontal = 24.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (!someoneElse) {
+                Text("Join $groupName", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "This is how everyone in the group will see you. You can use a different name here than in your other groups.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Your name in this group") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Button(
+                    onClick = { onChoose(DeviceChoice.New(name)) },
+                    enabled = name.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth().height(52.dp),
+                    shape = MaterialTheme.shapes.large,
+                ) { Text("Join as ${name.trim().ifEmpty { "…" }}") }
+                TextButton(onClick = { someoneElse = true }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text("Join as someone else", style = MaterialTheme.typography.bodySmall)
+                }
+            } else {
+                Text("Who are you in $groupName?", style = MaterialTheme.typography.headlineSmall)
+                Text(
+                    "Already in this group on another phone, or added by someone before you had the app? Pick yourself, and anyone in the group approves it with a code.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val people = ledger.members.values.sortedBy { it.name.lowercase() }
+                if (ledger.groupId == null || people.isEmpty()) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                         Text(
-                            "Getting the group's details first. Stay near someone from the group (same Wi-Fi or Bluetooth), or open a file they sent.",
+                            "Getting the group's people. Stay near someone from the group (same Wi-Fi or Bluetooth), or open a file they sent.",
                             style = MaterialTheme.typography.bodySmall,
                         )
-                    } else {
-                        Text(
-                            "Already in the group on another phone, or added by someone? Pick your name and someone in the group approves it.",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            ledger.members.values.sortedBy { it.name.lowercase() }.forEach { m ->
-                                OutlinedButton(onClick = { onChoose(DeviceChoice.Existing(m.id)) }, shape = MaterialTheme.shapes.large) {
-                                    Text(if (m.isGuest) "${m.name} (added by ${ledger.nameOf(m.addedBy ?: "")})" else m.name)
-                                }
+                    }
+                } else {
+                    Column {
+                        people.forEachIndexed { index, m ->
+                            GroupedRow(index, people.size, onClick = { onChoose(DeviceChoice.Existing(m.id)) }) {
+                                Avatar(m.name, m.id)
+                                TwoLines(
+                                    m.name,
+                                    if (m.isGuest) "Added without the app by ${ledger.nameOf(m.addedBy ?: "")}"
+                                    else "Already in the group: this would be another of their devices",
+                                )
                             }
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { onChoose(DeviceChoice.New) }, shape = MaterialTheme.shapes.large) { Text("I'm new here") }
-                        OutlinedButton(onClick = { onChoose(DeviceChoice.Shared) }, shape = MaterialTheme.shapes.large) { Text("Shared device") }
-                    }
                 }
-                GroupSetup.Waiting -> {
-                    val who = if (state.isSharedDevice) "a shared device" else ledger.nameOf(state.myId)
-                    Text("Waiting for approval as $who", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        state.myCode?.chunked(3)?.joinToString(" ") ?: "······",
-                        style = MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        "Ask anyone in the group to open Sync, tap Approve a device and type this code. It reaches this device the next time you sync, even through someone else. Meanwhile you can see everything.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    TextButton(onClick = onChange) { Text("Picked the wrong one? Change") }
+                GroupedRow(0, 1, onClick = { onChoose(DeviceChoice.Shared) }) {
+                    Avatar("Shared", "shared")
+                    TwoLines("Shared device", "A household tablet or phone, not a person. Never in splits.")
                 }
-                GroupSetup.Done -> Unit
+                TextButton(onClick = { someoneElse = false }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text("Back: join as a new person", style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
     }

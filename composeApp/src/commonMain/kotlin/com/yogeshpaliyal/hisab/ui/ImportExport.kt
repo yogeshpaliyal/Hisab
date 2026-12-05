@@ -218,7 +218,7 @@ fun RenameMeDialog(app: HisabApp, onDismiss: () -> Unit) {
         placeholder = app.defaultName,
         confirm = "Save",
         initial = app.device.value?.name.orEmpty(),
-        supporting = "Changes your name in all your groups. Roommates see it after their next sync.",
+        supporting = "Your usual name, used in all your groups except where you picked a different one. Others see it after their next sync.",
         onDismiss = onDismiss,
         onConfirmSuspend = { name -> app.renameMe(name).also { if (it == null) onDismiss() } },
         scope = scope,
