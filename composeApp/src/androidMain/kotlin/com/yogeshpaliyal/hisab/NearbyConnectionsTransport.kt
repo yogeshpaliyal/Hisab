@@ -32,6 +32,8 @@ fun nearbyPermissions(): List<String> = when {
         Manifest.permission.NEARBY_WIFI_DEVICES,
         Manifest.permission.ACCESS_COARSE_LOCATION,
         Manifest.permission.ACCESS_FINE_LOCATION,
+        // Asked together, for the background-sync notification. Optional: sync runs without it.
+        Manifest.permission.POST_NOTIFICATIONS,
     )
     Build.VERSION.SDK_INT >= 31 -> listOf(
         Manifest.permission.BLUETOOTH_ADVERTISE,
@@ -45,7 +47,7 @@ fun nearbyPermissions(): List<String> = when {
 
 /** Fine location is asked for but optional: "Approximate" is enough for Nearby. */
 fun hasNearbyPermissions(context: Context): Boolean =
-    nearbyPermissions().filter { it != Manifest.permission.ACCESS_FINE_LOCATION }.all { context.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+    nearbyPermissions().filter { it != Manifest.permission.ACCESS_FINE_LOCATION && it != Manifest.permission.POST_NOTIFICATIONS }.all { context.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
 
 /**
  * Google Nearby Connections with the P2P_CLUSTER strategy (any phone can connect to any

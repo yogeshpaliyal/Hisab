@@ -89,10 +89,10 @@ fun GroupScreen(app: HisabApp, controller: GroupController, onBack: () -> Unit) 
     var now by remember { mutableLongStateOf(app.now()) }
     LaunchedEffect(Unit) { while (true) { now = app.now(); delay(15_000) } }
 
-    // Sync runs while the group is open.
+    // Sync this group while it's open; afterwards it keeps going in the background where allowed.
     DisposableEffect(controller) {
-        controller.startSync()
-        onDispose { controller.stopSync() }
+        app.syncGroup(controller.info)
+        onDispose { app.leftGroupScreen(controller) }
     }
     PlatformBackHandler(onBack = onBack)
     val nearbyPermission = rememberNearbyPermission(onGranted = { controller.restartNearby() })
@@ -355,6 +355,21 @@ private fun SyncTab(
                             )
                         }
                         Switch(checked = state.syncOn, onCheckedChange = { if (it) controller.startSync() else controller.stopSync() })
+                    }
+                    if (app.supportsBackgroundSync) {
+                        val background by app.backgroundSync.collectAsState()
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Keep syncing in the background", style = MaterialTheme.typography.titleSmall)
+                                Text(
+                                    if (background) "Syncs this group even when Hisab is closed, with a silent notification."
+                                    else "Syncs only while Hisab is open.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            Switch(checked = background, onCheckedChange = { app.setBackgroundSync(it) })
+                        }
                     }
                     StatusLine("Wi-Fi", state.wifiStatus, toneOf(state.wifiStatus, state.syncOn))
                     StatusLine("Nearby (Bluetooth)", state.nearbyStatus, toneOf(state.nearbyStatus, state.syncOn))

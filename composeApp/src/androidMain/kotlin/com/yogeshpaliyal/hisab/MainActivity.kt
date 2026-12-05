@@ -1,5 +1,6 @@
 package com.yogeshpaliyal.hisab
 
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
@@ -18,6 +19,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         app = AppHolder.get(this)
         if (savedInstanceState == null) handleShared(intent)
+        app.ensureBackgroundSync()
         setContent { HisabRoot(app) }
     }
 
@@ -46,10 +48,11 @@ class MainActivity : ComponentActivity() {
     }.getOrNull()
 }
 
-/** One HisabApp per process, so groups and sync survive rotation. */
+/** One HisabApp per process, shared by the screen and the background sync service. */
 object AppHolder {
     private var app: HisabApp? = null
 
-    fun get(activity: ComponentActivity): HisabApp =
-        app ?: HisabApp(androidPlatformDeps(activity)).also { app = it }
+    @Synchronized
+    fun get(context: Context): HisabApp =
+        app ?: HisabApp(androidPlatformDeps(context)).also { app = it }
 }

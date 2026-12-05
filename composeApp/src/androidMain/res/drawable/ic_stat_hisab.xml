@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Status-bar icon: the Hisab coin, 24dp. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group>
+        <clip-path android:pathData="M10,54 a44,44 0 1,0 88,0 a44,44 0 1,0 -88,0 z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M0,0 H108 V44.5 H0 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M0,50 H108 V58 H0 Z" />
+        <path android:fillColor="#FFFFFF" android:pathData="M0,63.5 H108 V108 H0 Z" />
+    </group>
+</vector>

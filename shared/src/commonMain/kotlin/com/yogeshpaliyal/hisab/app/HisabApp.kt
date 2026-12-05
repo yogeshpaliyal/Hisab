@@ -85,6 +85,7 @@ class HisabApp(private val deps: PlatformDeps) {
         saveGroup(info)
         val store = FileEventStore.open(eventsFile(info.groupId), fs)
         Replica(me.id, store, ::now).createGroup(info.groupId, info.name, me.name)
+        ensureBackgroundSync()
         return info
     }
 
@@ -96,7 +97,68 @@ class HisabApp(private val deps: PlatformDeps) {
         val info = GroupInfo(invite.groupId, invite.name, invite.key, now())
         saveGroup(info)
         controller(info).announceName(me.name)
+        ensureBackgroundSync()
         return Result.success(info)
+    }
+
+    // ---- which group is syncing --------------------------------------------------------------
+
+    private val _backgroundSync = MutableStateFlow(readJson("background-sync.json", Boolean.serializer()) ?: true)
+
+    /** Keep syncing when Hisab isn't on screen. On by default where the platform allows it. */
+    val backgroundSync: StateFlow<Boolean> = _backgroundSync
+    val supportsBackgroundSync: Boolean get() = deps.background != null
+
+    private val _syncingGroup = MutableStateFlow<GroupInfo?>(null)
+
+    /** The group syncing right now: the open one, or else the last one opened. */
+    val syncingGroup: StateFlow<GroupInfo?> = _syncingGroup
+    private var syncing: GroupController? = null
+
+    fun setBackgroundSync(on: Boolean) {
+        writeJson("background-sync.json", Boolean.serializer(), on)
+        _backgroundSync.value = on
+        if (on) ensureBackgroundSync() else deps.background?.stop()
+    }
+
+    /** Starts the background service if it's on and there's something to sync. */
+    fun ensureBackgroundSync() {
+        if (_backgroundSync.value && _device.value != null && _groups.value.isNotEmpty()) deps.background?.start()
+    }
+
+    /** Syncs [info] (one group at a time: phones meet on the group both have open or last opened). */
+    fun syncGroup(info: GroupInfo) {
+        val c = controller(info)
+        if (syncing !== c) {
+            syncing?.stopSync()
+            syncing = c
+            _syncingGroup.value = info
+        }
+        c.startSync()
+    }
+
+    /** At launch and from the background service: sync the last opened group, or the only one. */
+    fun resumeSync() {
+        val all = _groups.value
+        val group = all.firstOrNull { it.groupId == lastOpenedGroupId } ?: all.singleOrNull() ?: return
+        syncGroup(group)
+    }
+
+    /** The group screen closed: keep syncing in the background if allowed, else stop. */
+    fun leftGroupScreen(controller: GroupController) {
+        if (_backgroundSync.value && deps.background != null) return
+        controller.stopSync()
+        if (syncing === controller) {
+            syncing = null
+            _syncingGroup.value = null
+        }
+    }
+
+    /** Stops all syncing (the background service is shutting down and nothing is on screen). */
+    fun stopSync() {
+        syncing?.stopSync()
+        syncing = null
+        _syncingGroup.value = null
     }
 
     private val _incoming = MutableStateFlow<String?>(null)

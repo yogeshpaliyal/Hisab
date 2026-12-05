@@ -28,6 +28,7 @@ fun androidPlatformDeps(context: Context): PlatformDeps {
         crypto = AesGcmCrypto,
         discovery = NsdDiscovery(app),
         nearby = NearbyConnectionsTransport(app),
+        background = AndroidBackgroundSync(app),
     )
 }
 

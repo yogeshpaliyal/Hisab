@@ -74,6 +74,16 @@ interface NearbyListener {
     fun onError(message: String)
 }
 
+/**
+ * Keeps sync running while the app isn't on screen (Android: a foreground service with a
+ * silent notification). Null where the OS doesn't allow it (iOS): there, sync runs while
+ * Hisab is open.
+ */
+interface BackgroundSync {
+    fun start()
+    fun stop()
+}
+
 class PlatformDeps(
     /** App-private folder where Hisab keeps its files. */
     val dataDir: String,
@@ -83,4 +93,5 @@ class PlatformDeps(
     val discovery: PeerDiscovery,
     /** Null where Nearby Connections isn't available (iOS for now). */
     val nearby: NearbyTransport?,
+    val background: BackgroundSync?,
 )

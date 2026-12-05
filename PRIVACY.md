@@ -27,6 +27,7 @@ Only one thing: when a group is open, Hisab syncs that group's expenses **direct
 | Permission | Why |
 | --- | --- |
 | Network, Wi-Fi state, multicast (Android) | Find roommates' phones on the Wi-Fi and sync with them. |
+| Notifications, run in background, start at boot (Android) | Keep syncing when Hisab is closed (shown as a silent notification), and start again after the phone restarts. You can turn this off on the Sync tab. |
 | Nearby devices / Bluetooth (Android) | Find and connect to roommates' phones directly when you're not on the same Wi-Fi (Nearby Connections). Android also asks for Location, because Google's Nearby library requires it for Bluetooth scanning. Hisab never reads your location. |
 | Local Network (iPhone) | The same, on iOS. iOS asks once. |
 
