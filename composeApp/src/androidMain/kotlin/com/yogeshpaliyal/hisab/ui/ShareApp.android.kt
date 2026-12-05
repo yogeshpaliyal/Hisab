@@ -43,6 +43,13 @@ actual fun rememberAppSharing(): AppSharing {
                 }
                 context.startActivity(Intent.createChooser(send, "Share Hisab link"))
             },
+            shareText = { text ->
+                val send = Intent(Intent.ACTION_SEND).apply {
+                    type = "text/plain"
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                context.startActivity(Intent.createChooser(send, "Share invite"))
+            },
         )
     }
 }

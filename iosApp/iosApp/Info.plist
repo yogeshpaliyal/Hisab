@@ -80,6 +80,18 @@
 	<!-- Copy the file in when opened (no in-place editing). -->
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
+	<!-- Invite links: the join page opens hisab://join/<code>. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>com.yogeshpaliyal.hisab.invite</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>hisab</string>
+			</array>
+		</dict>
+	</array>
 	<!-- Background App Refresh: iOS wakes Hisab now and then for a short sync (IosBackgroundSync.swift). -->
 	<key>UIBackgroundModes</key>
 	<array>

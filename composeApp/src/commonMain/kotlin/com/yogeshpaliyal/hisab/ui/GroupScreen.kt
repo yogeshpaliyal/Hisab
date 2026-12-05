@@ -784,19 +784,27 @@ private fun SyncTab(
             ) {
                 Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(200.dp).background(Color.White, MaterialTheme.shapes.large).padding(14.dp)) {
-                        Image(rememberQrCodePainter(state.inviteCode), contentDescription = "Invite QR code", Modifier.fillMaxSize())
+                        Image(rememberQrCodePainter(state.inviteLink), contentDescription = "Invite QR code", Modifier.fillMaxSize())
                     }
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        "Anyone with this code can see and add expenses in this group. Share it only with roommates.",
+                        "Anyone with this link can see and add expenses in this group. Share it only with people in it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Spacer(Modifier.height(12.dp))
-                    FilledTonalButton(
-                        onClick = { clipboard.setText(AnnotatedString(state.inviteCode)); copied = true },
-                        shape = MaterialTheme.shapes.large,
-                    ) { Text(if (copied) "Copied ✓" else "Copy invite code") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = {
+                                appSharing.shareText("Join \"${state.ledger.groupName ?: state.info.name}\" on Hisab to split our expenses: ${state.inviteLink}")
+                            },
+                            shape = MaterialTheme.shapes.large,
+                        ) { Text("Share invite link") }
+                        FilledTonalButton(
+                            onClick = { clipboard.setText(AnnotatedString(state.inviteLink)); copied = true },
+                            shape = MaterialTheme.shapes.large,
+                        ) { Text(if (copied) "Copied ✓" else "Copy link") }
+                    }
                     Spacer(Modifier.height(16.dp))
                     Text(
                         "Roommate doesn't have Hisab yet? Send them the app first.",

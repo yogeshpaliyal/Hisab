@@ -7,6 +7,8 @@ class AppSharing(
     /** Null where the app can't be shared as a file (iOS). */
     val shareApk: (() -> Unit)?,
     val shareLink: () -> Unit,
+    /** Share any text (an invite link) with the system share sheet. */
+    val shareText: (String) -> Unit,
 )
 
 @Composable

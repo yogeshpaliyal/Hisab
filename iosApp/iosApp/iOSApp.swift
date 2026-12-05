@@ -38,6 +38,11 @@ struct iOSApp: App {
     }
 
     private static func open(_ url: URL) {
+        // An invite link (hisab://join/<code>): the invite is the URL itself.
+        if url.scheme == "hisab" || url.scheme == "https" {
+            MainViewControllerKt.offerSharedText(text: url.absoluteString)
+            return
+        }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         if let text = try? String(contentsOf: url, encoding: .utf8) {

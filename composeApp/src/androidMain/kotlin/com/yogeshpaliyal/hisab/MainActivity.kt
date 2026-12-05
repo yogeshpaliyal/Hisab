@@ -43,7 +43,10 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra(EXTRA_OPEN_GROUP)?.let { app.requestOpen(it) }
         val text = when (intent?.action) {
             Intent.ACTION_SEND -> intent.streamUri()?.let(::readText) ?: intent.getStringExtra(Intent.EXTRA_TEXT)
-            Intent.ACTION_VIEW -> intent.data?.let(::readText)
+            Intent.ACTION_VIEW -> intent.data?.let { uri ->
+                // Invite links carry the invite in the URL itself; files are read.
+                if (uri.scheme == "hisab" || uri.scheme == "https") uri.toString() else readText(uri)
+            }
             else -> null
         }
         if (!text.isNullOrBlank()) app.offerShared(text)

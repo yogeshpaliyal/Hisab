@@ -66,6 +66,8 @@ data class GroupUiState(
     val myId: String,
     val ledger: LedgerState,
     val inviteCode: String,
+    /** Short tappable link with the same invite (for WhatsApp etc. and the QR code). */
+    val inviteLink: String,
     val syncOn: Boolean = false,
     val peers: List<PeerStatus> = emptyList(),
     /** One-line diagnostics per transport, shown on the Sync tab. */
@@ -142,6 +144,7 @@ class GroupController internal constructor(
             myId = me().id,
             ledger = replica.state(),
             inviteCode = Invites.encode(GroupInvite(groupId = info.groupId, name = info.name, key = info.key)),
+            inviteLink = Invites.link(GroupInvite(groupId = info.groupId, name = info.name, key = info.key)),
             nearbyStatus = if (nearby == null) "Not available on this device yet" else "Off",
             nearbySupported = nearby != null,
         ),

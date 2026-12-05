@@ -67,6 +67,20 @@
                 <data android:scheme="content" />
                 <data android:mimeType="application/octet-stream" />
             </intent-filter>
+            <!-- Invite links: the join page opens hisab://join/<code>; the https link itself can
+                 also be opened with Hisab where Android offers it. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="hisab" android:host="join" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="yogeshpaliyal.github.io" android:pathPrefix="/Hisab/join" />
+            </intent-filter>
             <!-- Shared to Hisab from another app (long-press > Share > Hisab), or pasted text. -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

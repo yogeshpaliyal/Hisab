@@ -14,5 +14,9 @@ actual fun rememberAppSharing(): AppSharing = remember {
             val sheet = UIActivityViewController(activityItems = listOf(text), applicationActivities = null)
             UIApplication.sharedApplication.keyWindow?.rootViewController?.presentViewController(sheet, animated = true, completion = null)
         },
+        shareText = { text ->
+            val sheet = UIActivityViewController(activityItems = listOf(text), applicationActivities = null)
+            UIApplication.sharedApplication.keyWindow?.rootViewController?.presentViewController(sheet, animated = true, completion = null)
+        },
     )
 }

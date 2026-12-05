@@ -2,6 +2,7 @@ package com.yogeshpaliyal.hisab.sync
 
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
+import kotlin.uuid.Uuid
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -26,13 +27,59 @@ data class GroupInvite(
 object Invites {
     private const val PREFIX = "hisab:"
 
+    /** Invite links open this page (docs/join/), which hands the code to the app. */
+    const val LINK_BASE = "https://yogeshpaliyal.github.io/Hisab/join#"
+
+    /** In-app deep link the join page opens: hisab://join/<code>. */
+    const val APP_LINK_PREFIX = "hisab://join/"
+
+    private const val COMPACT_V2: Byte = 2
+
+    /** The long, original text form ("hisab:" + base64 JSON). Still accepted everywhere. */
     fun encode(invite: GroupInvite): String =
         PREFIX + Base64.UrlSafe.encode(Wire.json.encodeToString(GroupInvite.serializer(), invite).encodeToByteArray())
 
-    fun decode(text: String): GroupInvite? = runCatching {
-        val body = text.trim().removePrefix(PREFIX)
-        Wire.json.decodeFromString(GroupInvite.serializer(), Base64.UrlSafe.decode(body).decodeToString())
-    }.getOrNull()?.takeIf { it.groupId.isNotBlank() && it.key.isNotBlank() }
+    /**
+     * A short link to share: the code sits after "#", so it never reaches the web server.
+     * Compact form: [2][group id, 16 bytes][key, 32 bytes][name, UTF-8], base64url without padding.
+     */
+    fun link(invite: GroupInvite): String = LINK_BASE + (compact(invite) ?: encode(invite).removePrefix(PREFIX))
+
+    private fun compact(invite: GroupInvite): String? = runCatching {
+        val id = Uuid.parse(invite.groupId).toByteArray()
+        val key = Base64.Default.decode(invite.key)
+        if (key.size != 32) return null
+        val bytes = byteArrayOf(COMPACT_V2) + id + key + invite.name.encodeToByteArray()
+        Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT).encode(bytes)
+    }.getOrNull()
+
+    /** Accepts a link, an app link, the long "hisab:" code, or a bare code. */
+    fun decode(text: String): GroupInvite? {
+        val t = text.trim()
+        val body = when {
+            t.startsWith(APP_LINK_PREFIX) -> t.removePrefix(APP_LINK_PREFIX)
+            t.contains("/join#") -> t.substringAfter("/join#")
+            else -> t.removePrefix(PREFIX)
+        }.trim().trimEnd('/')
+        return (fromCompact(body) ?: fromJson(body))?.takeIf { it.groupId.isNotBlank() && it.key.isNotBlank() }
+    }
+
+    private fun fromCompact(body: String): GroupInvite? = runCatching {
+        val bytes = Base64.UrlSafe.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL).decode(body)
+        if (bytes.size < 49 || bytes[0] != COMPACT_V2) return null
+        GroupInvite(
+            groupId = Uuid.fromByteArray(bytes.copyOfRange(1, 17)).toString(),
+            key = Base64.Default.encode(bytes.copyOfRange(17, 49)),
+            name = bytes.copyOfRange(49, bytes.size).decodeToString(),
+        )
+    }.getOrNull()
+
+    private fun fromJson(body: String): GroupInvite? = runCatching {
+        Wire.json.decodeFromString(
+            GroupInvite.serializer(),
+            Base64.UrlSafe.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL).decode(body).decodeToString(),
+        )
+    }.getOrNull()
 }
 
 /**
