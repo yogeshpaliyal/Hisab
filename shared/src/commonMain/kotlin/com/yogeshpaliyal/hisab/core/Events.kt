@@ -40,10 +40,14 @@ sealed interface Payload {
     @SerialName("group_created")
     data class GroupCreated(val groupId: String, val name: String, val currency: String = "INR") : Payload
 
-    /** Also used to rename: the latest MemberJoined for a memberId wins. */
+    /**
+     * Also used to rename: the latest MemberJoined for a memberId wins.
+     * [proof] (since version 5) is the hash a restored phone of this person can later prove
+     * with (see [DeviceRestored]); only the person's own phone sends it.
+     */
     @Serializable
     @SerialName("member_joined")
-    data class MemberJoined(val memberId: String, val name: String) : Payload
+    data class MemberJoined(val memberId: String, val name: String, val proof: String? = null) : Payload
 
     @Serializable
     @SerialName("expense_added")
@@ -113,6 +117,28 @@ sealed interface Payload {
     @Serializable
     @SerialName("guest_unclaimed")
     data class GuestUnclaimed(val guestId: String) : Payload
+
+    /**
+     * A member approved another device: the device showing [code] may now write as [asId]
+     * (an existing member, or a guest it turns into), or, with [sharedName], as a shared
+     * household device that isn't a person.
+     */
+    @Serializable
+    @SerialName("device_approved")
+    data class DeviceApproved(val code: String, val asId: String, val sharedName: String? = null) : Payload
+
+    /** A device (install) of [memberId] is removed: what it writes from now on is ignored. */
+    @Serializable
+    @SerialName("device_removed")
+    data class DeviceRemoved(val installId: String, val memberId: String) : Payload
+
+    /**
+     * A phone restored from the person's own backup takes over [memberId]: [reveal] matches the
+     * hash the person published, and [nextProof] is the hash for the next restore.
+     */
+    @Serializable
+    @SerialName("device_restored")
+    data class DeviceRestored(val memberId: String, val reveal: String, val nextProof: String) : Payload
 }
 
 @Serializable

@@ -1,5 +1,14 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.yogeshpaliyal.hisab.ui
 
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.foundation.layout.FlowRow
+import com.yogeshpaliyal.hisab.app.GroupSetup
+import com.yogeshpaliyal.hisab.app.DeviceChoice
 import com.yogeshpaliyal.hisab.core.memberIds
 import com.yogeshpaliyal.hisab.core.LedgerState
 import com.yogeshpaliyal.hisab.core.Member
@@ -187,7 +196,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
             )
         },
         floatingActionButton = {
-            if (tab == GroupTab.Expenses) {
+            if (tab == GroupTab.Expenses && state.canWrite) {
                 ExtendedFloatingActionButton(
                     onClick = { adding = true },
                     icon = { Icon(Icons.Default.Add, null) },
@@ -231,11 +240,10 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
                     onDetails = { scope.launch { pager.animateScrollToPage(GroupTab.Sync.ordinal) } },
                 )
             }
-            WhoAmIPrompt(
-                guests = state.askWhoAmI,
-                ledger = state.ledger,
-                onPick = { id -> scope.launch { controller.claimGuest(id)?.let { snackbar.showSnackbar(it) } } },
-                onNone = { controller.dismissGuestPrompt() },
+            DeviceSetupCard(
+                state = state,
+                onChoose = { choice -> scope.launch { app.chooseDevice(state.info.groupId, choice)?.let { snackbar.showSnackbar(it) } } },
+                onChange = { scope.launch { app.resetDeviceChoice(state.info.groupId) } },
             )
             SyncPullBox(syncing = state.syncingNow, onSync = { controller.syncNow() }, modifier = Modifier.fillMaxSize()) {
                 HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
@@ -323,13 +331,16 @@ private fun BalanceHero(state: GroupUiState) {
         Column(Modifier.padding(24.dp)) {
             Text(
                 when {
+                    state.isSharedDevice -> "Shared device"
                     mine > 0 -> "You get back"
                     mine < 0 -> "You owe"
                     else -> "You're all settled"
                 },
                 style = MaterialTheme.typography.titleMedium,
             )
-            if (mine != 0L) {
+            if (state.isSharedDevice) {
+                Text(Money.format(state.ledger.totalSpent), style = MaterialTheme.typography.displayMedium)
+            } else if (mine != 0L) {
                 Text(Money.format(if (mine < 0) -mine else mine), style = MaterialTheme.typography.displayMedium)
             } else {
                 Text("🎉", style = MaterialTheme.typography.displaySmall)
@@ -670,6 +681,8 @@ private fun SyncTab(
     var importing by remember { mutableStateOf(false) }
     var importOutcome by remember { mutableStateOf<Result<ImportResult>?>(null) }
     var addingGuest by remember { mutableStateOf(false) }
+    var approving by remember { mutableStateOf(false) }
+    if (approving) ApproveDeviceDialog(state, controller, onDismiss = { approving = false })
     var personMenu by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
@@ -779,8 +792,10 @@ private fun SyncTab(
                 p?.nearbyNow == true -> "Nearby now · $reach · $last"
                 p?.lastSyncedAtMillis != null -> "Not nearby · last $last"
                 else -> "Not nearby · $last"
-            } + (link?.let { "\nWas added before as \u201C${it.guestName}\u201D" } ?: "")
-            GroupedRow(index, others.size, onClick = if (guest != null || link != null) ({ personMenu = r.key }) else null) {
+            } + (link?.let { "\nWas added before as \u201C${it.guestName}\u201D" } ?: "") +
+                ((state.ledger.devices[r.key]?.size ?: 0).takeIf { it > 1 }?.let { "\n$it devices" } ?: "")
+            val isMember = state.ledger.members[r.key] != null
+            GroupedRow(index, others.size, onClick = if (isMember) ({ personMenu = r.key }) else null) {
                 Box {
                     Avatar(r.name, r.key)
                     if (p?.nearbyNow == true) {
@@ -796,7 +811,7 @@ private fun SyncTab(
             }
         }
 
-        item {
+        if (state.canWrite) item {
             OutlinedButton(
                 onClick = { addingGuest = true },
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).height(48.dp),
@@ -805,6 +820,24 @@ private fun SyncTab(
                 Icon(Icons.Default.Add, null)
                 HSpace(8.dp)
                 Text("Add someone without the app")
+            }
+        }
+        if (state.canWrite && !state.isSharedDevice) {
+            item {
+                FilledTonalButton(
+                    onClick = { approving = true },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(48.dp),
+                    shape = MaterialTheme.shapes.large,
+                ) { Text("Approve a device") }
+            }
+        }
+        // My devices (other phones or tablets that write as me).
+        val myDevices = state.ledger.devices[state.myId].orEmpty()
+        if (myDevices.size > 1 && !state.isSharedDevice) {
+            item {
+                TextButton(onClick = { personMenu = state.myId }, modifier = Modifier.padding(horizontal = 16.dp)) {
+                    Text("You're on ${myDevices.size} devices: manage")
+                }
             }
         }
         // My own link, if I was added as a guest before joining.
@@ -1046,18 +1079,34 @@ private fun PersonMenu(state: GroupUiState, personId: String, controller: GroupC
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
                     when {
-                        guest != null -> "Added by ${ledger.nameOf(guest.addedBy ?: "")}. They don't have Hisab; anyone in the group can add expenses for them."
+                        guest != null -> "Added by ${ledger.nameOf(guest.addedBy ?: "")}. They don't have Hisab; anyone in the group can add expenses for them. If they install it, they pick their name when joining and someone here approves their code."
                         link != null -> "Was added as \u201C${link.guestName}\u201D before joining, so those expenses count as theirs. If that's wrong, unlink it."
-                        else -> ""
+                        else -> "Member of the group."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                if (guest != null && ledger.linkFor(state.myId) == null) {
-                    Button(onClick = { act { controller.claimGuest(personId) } }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
-                        Text("That's me")
+                val devices = ledger.devices[personId].orEmpty().sorted()
+                if (guest == null && devices.isNotEmpty()) {
+                    Text("Devices", style = MaterialTheme.typography.titleSmall)
+                    devices.forEachIndexed { i, install ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "Device ${i + 1}" + if (install == controller.thisInstall) " (this one)" else "",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (install != controller.thisInstall && state.canWrite && devices.size > 0) {
+                                TextButton(onClick = { act { controller.removeDevice(install, personId) } }) { Text("Remove") }
+                            }
+                        }
                     }
+                    Text(
+                        "Remove a lost phone, or one that changed hands: what it adds from then on is ignored.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                if (guest != null) {
+                if (guest != null && state.canWrite) {
                     FilledTonalButton(onClick = { renaming = true }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) { Text("Rename") }
                     if (!used) {
                         OutlinedButton(onClick = { act { controller.removeGuest(personId) } }, modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) { Text("Remove") }
@@ -1075,31 +1124,128 @@ private fun PersonMenu(state: GroupUiState, personId: String, controller: GroupC
     )
 }
 
-/** Shown once after joining when people were added without the app earlier: is one of them me? */
+/** After joining: who's using this device, then the code to approve while waiting. */
 @Composable
-private fun WhoAmIPrompt(guests: List<Member>, ledger: LedgerState, onPick: (String) -> Unit, onNone: () -> Unit) {
-    AnimatedVisibility(visible = guests.isNotEmpty()) {
-        Surface(
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            shape = MaterialTheme.shapes.large,
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-        ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Are you one of these?", style = MaterialTheme.typography.titleSmall)
-                Text(
-                    "They were added before you joined. Pick yourself and their expenses become yours.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    guests.forEach { g ->
-                        Button(onClick = { onPick(g.id) }, shape = MaterialTheme.shapes.large) {
-                            Text("${g.name} (by ${ledger.nameOf(g.addedBy ?: "")})")
+private fun DeviceSetupCard(state: GroupUiState, onChoose: (DeviceChoice) -> Unit, onChange: () -> Unit) {
+    if (state.setup == GroupSetup.Done) return
+    val ledger = state.ledger
+    Surface(
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = MaterialTheme.shapes.large,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            when (state.setup) {
+                GroupSetup.Choose -> {
+                    Text("Who's using this device?", style = MaterialTheme.typography.titleMedium)
+                    if (ledger.groupId == null) {
+                        Text(
+                            "Getting the group's details first. Stay near someone from the group (same Wi-Fi or Bluetooth), or open a file they sent.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    } else {
+                        Text(
+                            "Already in the group on another phone, or added by someone? Pick your name and someone in the group approves it.",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            ledger.members.values.sortedBy { it.name.lowercase() }.forEach { m ->
+                                OutlinedButton(onClick = { onChoose(DeviceChoice.Existing(m.id)) }, shape = MaterialTheme.shapes.large) {
+                                    Text(if (m.isGuest) "${m.name} (added by ${ledger.nameOf(m.addedBy ?: "")})" else m.name)
+                                }
+                            }
                         }
                     }
-                    OutlinedButton(onClick = onNone, shape = MaterialTheme.shapes.large) { Text("No, I'm new") }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = { onChoose(DeviceChoice.New) }, shape = MaterialTheme.shapes.large) { Text("I'm new here") }
+                        OutlinedButton(onClick = { onChoose(DeviceChoice.Shared) }, shape = MaterialTheme.shapes.large) { Text("Shared device") }
+                    }
                 }
+                GroupSetup.Waiting -> {
+                    val who = if (state.isSharedDevice) "a shared device" else ledger.nameOf(state.myId)
+                    Text("Waiting for approval as $who", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        state.myCode?.chunked(3)?.joinToString(" ") ?: "······",
+                        style = MaterialTheme.typography.displaySmall,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "Ask anyone in the group to open Sync, tap Approve a device and type this code. It reaches this device the next time you sync, even through someone else. Meanwhile you can see everything.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    TextButton(onClick = onChange) { Text("Picked the wrong one? Change") }
+                }
+                GroupSetup.Done -> Unit
             }
         }
     }
+}
+
+/** A member types the code shown on a new device and says whose device it is. */
+@Composable
+private fun ApproveDeviceDialog(state: GroupUiState, controller: GroupController, onDismiss: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var code by remember { mutableStateOf("") }
+    var asId by remember { mutableStateOf<String?>(null) }
+    var shared by remember { mutableStateOf(false) }
+    var sharedName by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    val people = state.ledger.members.values.sortedBy { it.name.lowercase() }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text("Approve a device") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "Only approve a device you recognise: it can add and edit for that person.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { v -> code = v.filter { it.isDigit() }.take(6) },
+                    label = { Text("6-digit code on the new device") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Text("This device belongs to", style = MaterialTheme.typography.titleSmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    people.forEach { m ->
+                        SelectChip(
+                            selected = !shared && asId == m.id,
+                            label = if (m.id == state.myId) "Me (${m.name})" else m.name,
+                            onClick = { asId = m.id; shared = false },
+                        )
+                    }
+                    SelectChip(selected = shared, label = "Shared device", onClick = { shared = true; asId = null })
+                }
+                if (shared) {
+                    OutlinedTextField(
+                        value = sharedName,
+                        onValueChange = { sharedName = it },
+                        label = { Text("Name it, like Kitchen tablet") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    scope.launch {
+                        error = controller.approveDevice(code, if (shared) null else asId, if (shared) sharedName else null)
+                        if (error == null) onDismiss()
+                    }
+                },
+                enabled = code.length == 6 && (asId != null || (shared && sharedName.isNotBlank())),
+                shape = MaterialTheme.shapes.large,
+            ) { Text("Approve") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

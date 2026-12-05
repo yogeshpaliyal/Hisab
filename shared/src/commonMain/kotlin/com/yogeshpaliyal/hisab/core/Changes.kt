@@ -69,6 +69,12 @@ object Changes {
                     lines += "${name(p.memberId)} is ${after.everyone[p.guestId]?.name}, added earlier: their expenses are now theirs"
                 }
                 is Payload.GuestUnclaimed -> if (!mine) lines += "${name(e.by)} unlinked ${after.everyone[p.guestId]?.name} from ${before.links[p.guestId]?.let { name(it.memberId) } ?: "a member"}"
+                is Payload.DeviceApproved -> if (!mine) {
+                    lines += if (p.sharedName != null) "$who approved a shared device: ${p.sharedName}"
+                    else "$who approved a new device for ${name(p.asId)}"
+                }
+                is Payload.DeviceRemoved -> if (!mine) lines += "$who removed a device of ${name(p.memberId)}"
+                is Payload.DeviceRestored -> Unit
                 is Payload.MemberJoined -> if (!mine && p.memberId !in before.members) {
                     lines += "${p.name} joined"
                 }

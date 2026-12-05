@@ -7,7 +7,7 @@ import com.yogeshpaliyal.hisab.core.Changes
 import com.yogeshpaliyal.hisab.core.Envelope
 import com.yogeshpaliyal.hisab.core.ExpenseData
 import com.yogeshpaliyal.hisab.core.LedgerState
-import com.yogeshpaliyal.hisab.core.Member
+import com.yogeshpaliyal.hisab.core.Devices
 import com.yogeshpaliyal.hisab.core.Paise
 import com.yogeshpaliyal.hisab.core.Replica
 import com.yogeshpaliyal.hisab.platform.ChangeNotifier
@@ -84,8 +84,14 @@ data class GroupUiState(
     val syncingNow: Boolean = false,
     /** This phone can sync over Nearby (Bluetooth); false on iPhone for now. */
     val nearbySupported: Boolean = true,
-    /** People added without the app before I joined: "Are you one of these?" (empty = don't ask). */
-    val askWhoAmI: List<Member> = emptyList(),
+    /** Set-up step on this device: choose who it is, wait for approval, or done. */
+    val setup: GroupSetup = GroupSetup.Done,
+    /** This device may add and edit (set up and, if needed, approved). */
+    val canWrite: Boolean = true,
+    /** This device is a shared household device, not a person. */
+    val isSharedDevice: Boolean = false,
+    /** The 6-digit code another member types to approve this device. */
+    val myCode: String? = null,
 )
 
 /**
@@ -106,7 +112,7 @@ class GroupController internal constructor(
     private val scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher,
     /** This install (event author); [me] is the person. */
-    installId: String,
+    private val installId: String,
     val info: GroupInfo,
     private val me: () -> DeviceIdentity,
     store: FileEventStore,
@@ -119,11 +125,22 @@ class GroupController internal constructor(
     private val now: () -> Long,
     /** A peer or a file had a newer sync version: this app needs updating. */
     private val onNewerVersion: (protocol: Int) -> Unit = {},
-    private val isGuestPromptDismissed: () -> Boolean = { false },
-    private val onGuestPromptDismissed: () -> Unit = {},
+    /** This group's current settings on this device (who it writes as, set-up step). */
+    private val current: () -> GroupInfo = { info },
+    /** The device finished setting up in this group (approved, or chose to be new). */
+    private val onSetupDone: () -> Unit = {},
 ) {
     private val lock = Mutex()
     private val replica = Replica(installId, store, now, memberId = me().id)
+
+    /** Who this device writes as here: the person's own id, an approved identity, or a shared device. */
+    private fun actingAs(): String = current().actingAs ?: me().id
+
+    private fun syncIdentity() {
+        replica.memberId = actingAs()
+        // Only the person's own phone holds their secret (proves a restore of it later).
+        replica.secret = if (current().actingAs == null) me().secret.takeIf { it.isNotEmpty() } else null
+    }
 
     // Advertised as "hisab-<group 8>-<member 8><install 4>": the member part names the person
     // (so the UI can show who it is before syncing), the install part tells two phones of the
@@ -154,7 +171,7 @@ class GroupController internal constructor(
     private val _state = MutableStateFlow(
         GroupUiState(
             info = info,
-            myId = me().id,
+            myId = info.actingAs ?: me().id,
             ledger = replica.state(),
             inviteCode = Invites.encode(GroupInvite(groupId = info.groupId, name = info.name, key = info.key)),
             inviteLink = Invites.link(GroupInvite(groupId = info.groupId, name = info.name, key = info.key, secret = info.secret)),
@@ -186,14 +203,7 @@ class GroupController internal constructor(
     suspend fun addGuest(name: String): String? = change { replica.addGuest(name) }
     suspend fun renameGuest(id: String, name: String): String? = change { replica.renameGuest(id, name) }
     suspend fun removeGuest(id: String): String? = change { replica.removeGuest(id) }
-    suspend fun claimGuest(id: String): String? = change { replica.claimGuest(id) }.also { if (it == null) dismissGuestPrompt() }
     suspend fun unclaimGuest(id: String): String? = change { replica.unclaimGuest(id) }
-
-    /** "Are you one of these?" was answered or dismissed for this group. */
-    fun dismissGuestPrompt() {
-        onGuestPromptDismissed()
-        reload()
-    }
 
     // ---- share / import (for roommates who aren't nearby) --------------------------------------
 
@@ -230,6 +240,7 @@ class GroupController internal constructor(
 
     private suspend fun change(block: () -> Unit): String? = withContext(dispatcher) {
         val error = lock.withLock {
+            syncIdentity()
             try { block(); null } catch (e: IllegalArgumentException) { e.message ?: "Invalid" }
         }
         if (error == null) {
@@ -244,20 +255,54 @@ class GroupController internal constructor(
         val reachable = wifiPeers.keys.associateWith { setOf(Via.Wifi) }.toMutableMap()
         nearbyEndpoints.values.mapNotNull(::shortIdOf).forEach { id -> reachable[id] = (reachable[id] ?: emptySet()) + Via.Nearby }
         val peers = status.values.map { it.copy(viaNow = reachable[it.shortId] ?: emptySet()) }
-        val myId = me().id
-        val mySince = ledger.everyone[myId]?.since
-        // Guests someone added before I joined, while I haven't said who I am yet.
-        val askWhoAmI = if (isGuestPromptDismissed() || ledger.linkFor(myId) != null || mySince == null) emptyList()
-        else ledger.openGuests.filter { g -> g.addedBy != myId && g.since != null && g.since < mySince }
+        val info = current()
+        val me = actingAs()
+        var setup = info.setup
+        var wrote = false
+        if (setup == GroupSetup.Waiting && ledger.canWrite(me, installId)) {
+            // Approved: when taking over someone added without the app, become them for real.
+            if (ledger.members[me]?.isGuest == true) {
+                lock.withLock { syncIdentity(); runCatching { replica.setMyName(ledger.members[me]!!.name) } }
+                wrote = true
+            }
+            setup = GroupSetup.Done
+            onSetupDone()
+        } else if (setup == GroupSetup.Done && ledger.groupId != null && info.actingAs == null) {
+            if (!ledger.canWrite(me, installId)) {
+                // A phone restored from my own backup takes my identity back with its proof.
+                wrote = lock.withLock { syncIdentity(); replica.restoreIdentity() }
+            } else if (me in ledger.members && me !in ledger.proven && me().secret.isNotEmpty()) {
+                // Groups from before version 5: protect my identity from now on.
+                lock.withLock { syncIdentity(); runCatching { replica.setMyName(ledger.members[me]!!.name) } }
+                wrote = true
+            }
+        }
+        val fresh = if (wrote) lock.withLock { replica.state() } else ledger
         _state.update {
-            it.copy(ledger = ledger, peers = peers.sortedBy { p -> p.name ?: p.shortId }, askWhoAmI = askWhoAmI)
+            it.copy(
+                ledger = fresh,
+                peers = peers.sortedBy { p -> p.name ?: p.shortId },
+                myId = me,
+                setup = setup,
+                canWrite = setup == GroupSetup.Done && fresh.canWrite(me, installId),
+                isSharedDevice = Devices.isShared(me),
+                myCode = fresh.groupId?.let { gid -> Devices.codeOf(gid, installId) },
+            )
         }
     }
 
-    /** Re-reads things that changed outside the log (e.g. the guest prompt was dismissed). */
+    /** Re-reads this device's settings for the group (after choosing who it is). */
     fun reload() {
         scope.launch { refresh() }
     }
+
+    // Devices: approve another device's code, or remove one.
+    suspend fun approveDevice(code: String, asId: String?, sharedName: String?): String? =
+        change { replica.approveDevice(code, asId, sharedName) }
+    suspend fun removeDevice(installId: String, memberId: String): String? = change { replica.removeDevice(installId, memberId) }
+
+    /** This device's own install id (to mark "this device" in lists). */
+    val thisInstall: String get() = installId
 
     // ---- start / stop ---------------------------------------------------------------------
 
@@ -543,7 +588,7 @@ class GroupController internal constructor(
     private suspend fun announce(received: List<Envelope>, before: LedgerState) {
         if (received.isEmpty()) return
         val after = lock.withLock { replica.state() }
-        val lines = Changes.describe(received, before, after, myId = me().id)
+        val lines = Changes.describe(received, before, after, myId = actingAs())
         if (lines.isEmpty()) return
         if (isShowing()) {
             _liveChanges.tryEmit(lines)

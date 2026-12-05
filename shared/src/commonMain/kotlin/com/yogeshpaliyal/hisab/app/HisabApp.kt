@@ -1,7 +1,7 @@
 package com.yogeshpaliyal.hisab.app
 
 import com.yogeshpaliyal.hisab.sync.PROTOCOL_VERSION
-import kotlinx.serialization.builtins.SetSerializer
+import com.yogeshpaliyal.hisab.core.Devices
 import kotlin.io.encoding.Base64
 import com.yogeshpaliyal.hisab.core.Replica
 import com.yogeshpaliyal.hisab.core.randomId
@@ -29,7 +29,32 @@ import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 
 @Serializable
-data class DeviceIdentity(val id: String, val name: String)
+data class DeviceIdentity(
+    val id: String,
+    val name: String,
+    /** Private to this person's phones (kept in their backup): proves a restored phone is theirs. */
+    val secret: String = "",
+)
+
+/** Where this device is in joining a group. */
+@Serializable
+enum class GroupSetup {
+    /** Just joined: pick who's using this device. */
+    Choose,
+    /** Picked an existing person, someone added without the app, or a shared device: waiting for a member to approve the code. */
+    Waiting,
+    Done,
+}
+
+/** Who a device is in a group, picked after joining. */
+sealed interface DeviceChoice {
+    /** A new person: this phone's own identity. */
+    data object New : DeviceChoice
+    /** Someone already in the group (or added without the app); needs approval. */
+    data class Existing(val id: String) : DeviceChoice
+    /** A household device that isn't a person; needs approval. */
+    data object Shared : DeviceChoice
+}
 
 @Serializable
 data class GroupInfo(
@@ -40,6 +65,9 @@ data class GroupInfo(
     val joinedAtMillis: Long,
     /** Set for groups made since short invite links: the secret the id and key come from (makes the short link). */
     val secret: String? = null,
+    /** Who this device writes as here, when it isn't the person's own id (another device of someone, or shared). */
+    val actingAs: String? = null,
+    val setup: GroupSetup = GroupSetup.Done,
 )
 
 /**
@@ -68,7 +96,12 @@ class HisabApp(private val deps: PlatformDeps) {
     @OptIn(ExperimentalTime::class)
     fun now(): Long = Clock.System.now().toEpochMilliseconds()
 
-    private val _device = MutableStateFlow(readJson("device.json", DeviceIdentity.serializer()))
+    private val _device = MutableStateFlow(
+        readJson("device.json", DeviceIdentity.serializer())?.let { d ->
+            // Identities from before version 5 get their secret now.
+            if (d.secret.isNotEmpty()) d else d.copy(secret = deps.crypto.generateKey()).also { writeJson("device.json", DeviceIdentity.serializer(), it) }
+        },
+    )
     /** Null until the person has entered their name once. */
     val device: StateFlow<DeviceIdentity?> = _device
 
@@ -90,7 +123,7 @@ class HisabApp(private val deps: PlatformDeps) {
     fun setMyName(name: String) {
         val trimmed = name.trim()
         require(trimmed.isNotEmpty()) { "Enter your name" }
-        val updated = _device.value?.copy(name = trimmed) ?: DeviceIdentity(randomId(), trimmed)
+        val updated = _device.value?.copy(name = trimmed) ?: DeviceIdentity(randomId(), trimmed, secret = deps.crypto.generateKey())
         writeJson("device.json", DeviceIdentity.serializer(), updated)
         _device.value = updated
     }
@@ -101,7 +134,8 @@ class HisabApp(private val deps: PlatformDeps) {
         if (trimmed.isEmpty()) return "Enter a name"
         if (trimmed == _device.value?.name) return null
         setMyName(trimmed)
-        _groups.value.forEach { controller(it).announceName(trimmed) }
+        // Only where this phone is the person itself (not someone else's device or a shared one).
+        _groups.value.filter { it.actingAs == null && it.setup == GroupSetup.Done }.forEach { controller(it).announceName(trimmed) }
         return null
     }
 
@@ -113,7 +147,7 @@ class HisabApp(private val deps: PlatformDeps) {
         val info = GroupInfo(invite.groupId, invite.name, invite.key, now(), secret = invite.secret)
         saveGroup(info)
         val store = FileEventStore.open(eventsFile(info.groupId), fs)
-        Replica(installId, store, ::now, memberId = me.id).createGroup(info.groupId, info.name, me.name)
+        Replica(installId, store, ::now, memberId = me.id, secret = me.secret.ifEmpty { null }).createGroup(info.groupId, info.name, me.name)
         ensureBackgroundSync()
         return info
     }
@@ -123,11 +157,35 @@ class HisabApp(private val deps: PlatformDeps) {
         val me = _device.value ?: return Result.failure(IllegalStateException("Set your name first"))
         val invite = Invites.decode(code) ?: return Result.failure(IllegalArgumentException("That doesn't look like a Hisab invite"))
         _groups.value.firstOrNull { it.groupId == invite.groupId }?.let { return Result.success(it) }
-        val info = GroupInfo(invite.groupId, invite.name, invite.key, now(), secret = invite.secret)
+        // Who's using this device is asked once the group's people have arrived (first sync).
+        val info = GroupInfo(invite.groupId, invite.name, invite.key, now(), secret = invite.secret, setup = GroupSetup.Choose)
         saveGroup(info)
-        controller(info).announceName(me.name)
         ensureBackgroundSync()
         return Result.success(info)
+    }
+
+    /** Goes back to "Who's using this device?" (picked the wrong one while waiting). */
+    fun resetDeviceChoice(groupId: String) {
+        val info = _groups.value.firstOrNull { it.groupId == groupId } ?: return
+        if (info.setup != GroupSetup.Waiting) return
+        saveGroup(info.copy(actingAs = null, setup = GroupSetup.Choose))
+        controller(info).reload()
+    }
+
+    /** Answers "Who's using this device?" for a group just joined. */
+    suspend fun chooseDevice(groupId: String, choice: DeviceChoice): String? {
+        val me = _device.value ?: return "Set your name first"
+        val info = _groups.value.firstOrNull { it.groupId == groupId } ?: return "Not in that group"
+        val updated = when (choice) {
+            DeviceChoice.New -> info.copy(actingAs = null, setup = GroupSetup.Done)
+            is DeviceChoice.Existing -> info.copy(actingAs = choice.id, setup = GroupSetup.Waiting)
+            DeviceChoice.Shared -> info.copy(actingAs = Devices.sharedId(installId), setup = GroupSetup.Waiting)
+        }
+        saveGroup(updated)
+        val c = controller(updated)
+        if (choice == DeviceChoice.New) c.announceName(me.name)?.let { return it }
+        c.reload()
+        return null
     }
 
     // ---- app versions --------------------------------------------------------------------------
@@ -147,9 +205,6 @@ class HisabApp(private val deps: PlatformDeps) {
         _newerVersionSeen.value = protocol
         writeJson("newer-protocol.json", Int.serializer(), protocol)
     }
-
-    private var guestPromptDismissed: Set<String> =
-        readJson("guest-prompt-dismissed.json", SetSerializer(String.serializer())) ?: emptySet()
 
     // ---- which group is syncing --------------------------------------------------------------
 
@@ -298,10 +353,9 @@ class HisabApp(private val deps: PlatformDeps) {
             isShowing = { inForeground && viewingGroupId == info.groupId },
             now = ::now,
             onNewerVersion = ::sawNewerVersion,
-            isGuestPromptDismissed = { info.groupId in guestPromptDismissed },
-            onGuestPromptDismissed = {
-                guestPromptDismissed = guestPromptDismissed + info.groupId
-                writeJson("guest-prompt-dismissed.json", SetSerializer(String.serializer()), guestPromptDismissed)
+            current = { _groups.value.firstOrNull { it.groupId == info.groupId } ?: info },
+            onSetupDone = {
+                _groups.value.firstOrNull { it.groupId == info.groupId }?.let { saveGroup(it.copy(setup = GroupSetup.Done)) }
             },
         )
     }

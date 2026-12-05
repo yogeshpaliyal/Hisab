@@ -80,9 +80,35 @@ data class LedgerState(
     val problems: List<String>,
     /** Linked guests: guest id → the member it counts as. */
     val links: Map<String, GuestLink> = emptyMap(),
-    /** Every name ever known, including removed and linked guests (for history). */
+    /** Every name ever known, including removed and linked guests and shared devices (for history). */
     val everyone: Map<String, Member> = members,
+    /** Identity → the devices (installs) allowed to write as it. */
+    val devices: Map<String, Set<String>> = emptyMap(),
+    /** Shared household devices: id → name. They aren't people, so they're never in [members]. */
+    val sharedDevices: Map<String, String> = emptyMap(),
+    /** Identity → changes ignored because a device wasn't allowed to write as it. */
+    val ignored: Map<String, Int> = emptyMap(),
+    /** Person → how many times a restored phone of theirs took over (for the next restore). */
+    val restores: Map<String, Int> = emptyMap(),
+    /** People whose identity is protected: another device needs an approval to write as them. */
+    val proven: Set<String> = emptySet(),
+    /** Added without the app and not taken over by a device yet. */
+    val unclaimedGuests: Set<String> = emptySet(),
+    val approvals: Map<String, Payload.DeviceApproved> = emptyMap(),
+    val removedDevices: Set<String> = emptySet(),
 ) {
+    /** Whether [installId] may write as [id] right now (mirrors [Devices.authorize]). */
+    fun canWrite(id: String, installId: String): Boolean = when {
+        "$id|$installId" in removedDevices -> false
+        devices[id]?.contains(installId) == true -> true
+        groupId != null && approvals[Devices.codeOf(groupId, installId)]?.let { a ->
+            if (Devices.isShared(id)) a.sharedName != null else a.asId == id
+        } == true -> true
+        Devices.isShared(id) || id in unclaimedGuests -> false
+        devices[id].isNullOrEmpty() -> true
+        else -> id !in proven
+    }
+
     /** The id something counts under: a linked guest's member, else the id itself. */
     fun resolve(id: String): String = links[id]?.memberId ?: id
 
@@ -105,7 +131,9 @@ data class LedgerState(
  * because events are replayed in HLC order.
  */
 object Ledger {
-    fun project(events: List<Envelope>): LedgerState {
+    fun project(all: List<Envelope>): LedgerState {
+        val auth = Devices.authorize(all)
+        val events = auth.valid
         var groupId: String? = null
         var groupName: String? = null
         var currency = "INR"
@@ -176,6 +204,8 @@ object Ledger {
                     if (free) links[p.guestId] = GuestLink(p.guestId, guest!!.name, p.memberId, e.by, e.hlc)
                 }
                 is Payload.GuestUnclaimed -> links.remove(p.guestId)
+                // Who may write as whom: worked out in Devices.authorize.
+                is Payload.DeviceApproved, is Payload.DeviceRemoved, is Payload.DeviceRestored -> Unit
             }
         }
 
@@ -184,7 +214,11 @@ object Ledger {
             expenses.values.forEach { x -> add(x.data.paidBy); addAll(x.data.split.memberIds()) }
             settlements.values.forEach { add(it.from); add(it.to) }
         }
-        val everyone = linkedMapOf<String, Member>().apply { putAll(guests); putAll(members) }
+        val everyone = linkedMapOf<String, Member>().apply {
+            putAll(guests)
+            putAll(members)
+            auth.shared.forEach { (id, name) -> put(id, Member(id, name)) }
+        }
         for ((id, g) in guests) {
             when {
                 id in links -> Unit // counts as its member
@@ -233,6 +267,14 @@ object Ledger {
             problems = problems,
             links = links,
             everyone = everyone,
+            devices = auth.owners,
+            sharedDevices = auth.shared,
+            ignored = auth.rejected,
+            restores = auth.restores,
+            proven = auth.proven,
+            unclaimedGuests = auth.guests,
+            approvals = auth.approvals,
+            removedDevices = auth.removed,
         )
     }
 }

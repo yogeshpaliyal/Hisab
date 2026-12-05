@@ -300,6 +300,7 @@ fun ExpenseEditor(
                         val s = parsed?.let { buildSplit() }
                         error = when {
                             description.isBlank() -> "Add a description"
+                            paidBy !in ledger.members -> "Pick who paid"
                             parsed == null -> "Enter a valid amount, like 250 or 99.50"
                             s == null -> "Check the numbers in the split"
                             else -> null
