@@ -1,11 +1,11 @@
 # Hisab stats
 
-Updated 2026-12-05T13:54:39+00:00 by the `Stats snapshot` workflow on [yogeshpaliyal/Hisab](https://github.com/yogeshpaliyal/Hisab).
+Updated 2026-12-05T14:15:47+00:00 by the `Stats snapshot` workflow on [yogeshpaliyal/Hisab](https://github.com/yogeshpaliyal/Hisab).
 Collected from GitHub's APIs only; the Hisab app contains no tracking.
 
 | Metric | Value |
 | --- | --- |
-| Total APK downloads (all releases) | 11 |
+| Total APK downloads (all releases) | 18 |
 | Stars | 0 |
 | Forks | 0 |
 | Open issues and PRs | 0 |
@@ -14,6 +14,7 @@ Collected from GitHub's APIs only; the Hisab app contains no tracking.
 
 | Release | Downloads |
 | --- | --- |
-| latest-master | 11 |
+| latest-master | 18 |
+| v0.1.1 | 0 |
 
 Raw data: `downloads.csv`, `repo.csv`.
