@@ -102,9 +102,15 @@ android {
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        // play-services-nearby before 19.5 requires it.
+        isCoreLibraryDesugaringEnabled = true
     }
 
     buildFeatures {
         compose = true
     }
+}
+
+dependencies {
+    coreLibraryDesugaring(libs.desugar.jdk.libs)
 }

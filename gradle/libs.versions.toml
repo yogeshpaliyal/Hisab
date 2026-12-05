@@ -10,7 +10,9 @@ ktor = "3.2.0"
 okio = "3.10.2"
 materialIcons = "1.7.3"
 qrose = "1.0.1"
-playServicesNearby = "19.5.0"
+# 19.4+ is compiled with Kotlin 2.4 and won't load with Kotlin 2.2; move up with Kotlin.
+playServicesNearby = "19.3.0"
+desugarJdkLibs = "2.1.5"
 
 [libraries]
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
@@ -23,6 +25,7 @@ okio = { group = "com.squareup.okio", name = "okio", version.ref = "okio" }
 okio-fakefilesystem = { group = "com.squareup.okio", name = "okio-fakefilesystem", version.ref = "okio" }
 compose-material-icons-core = { group = "org.jetbrains.compose.material", name = "material-icons-core", version.ref = "materialIcons" }
 play-services-nearby = { group = "com.google.android.gms", name = "play-services-nearby", version.ref = "playServicesNearby" }
+desugar-jdk-libs = { group = "com.android.tools", name = "desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 qrose = { group = "io.github.alexzhirkevich", name = "qrose", version.ref = "qrose" }
 
 [plugins]

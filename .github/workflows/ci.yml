@@ -1,7 +1,7 @@
 name: CI
 
-# Runs the shared tests on every pull request and push, and checks that both apps still build:
-# Android on Linux, iOS (Kotlin framework + Swift app) on macOS.
+# Runs the shared tests on every pull request and push, and checks that the Android app builds.
+# The iOS build lives in ios.yml and only runs when started by hand from the Actions tab.
 on:
   pull_request:
   push:
@@ -38,28 +38,3 @@ jobs:
           name: shared-test-report
           path: shared/build/reports/tests/
 
-  ios:
-    runs-on: macos-15
-    steps:
-      - uses: actions/checkout@v5
-
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - uses: gradle/actions/setup-gradle@v5
-
-      - name: Shared tests on the iOS simulator
-        run: ./gradlew --no-configuration-cache :shared:iosSimulatorArm64Test
-
-      - name: Generate Xcode project
-        run: |
-          brew install xcodegen
-          cd iosApp && xcodegen
-
-      - name: Build iOS app (simulator, unsigned)
-        run: |
-          xcodebuild -project iosApp/iosApp.xcodeproj -target iosApp \
-            -configuration Debug -sdk iphonesimulator -arch arm64 \
-            CODE_SIGNING_ALLOWED=NO build
