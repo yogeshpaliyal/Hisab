@@ -214,49 +214,58 @@ private fun GroupListScreen(
             }
         },
     ) { padding ->
-        LazyColumn(
-            Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + 16.dp),
+        // Pull down to sync the group that's syncing (the last one opened).
+        val syncingGroup by app.syncingGroup.collectAsState()
+        val syncingNow = syncingGroup?.let { g -> app.controller(g).state.collectAsState().value.syncingNow } ?: false
+        SyncPullBox(
+            syncing = syncingNow,
+            onSync = { syncingGroup?.let { app.controller(it).syncNow() } ?: app.resumeSync() },
+            modifier = Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()),
         ) {
-            item { UpdateBanner(updater) }
-            if (groups.isNotEmpty()) item { MoneySummary(app, groups) }
-            if (groups.isEmpty()) {
-                item {
-                    EmptyState(
-                        emoji = "🏠",
-                        title = "No groups yet",
-                        body = "Make one for your flat, then let roommates join with the code on its Sync tab.",
-                    )
-                }
-            } else {
-                item { SectionTitle("Your groups") }
-            }
-            val sorted = groups.sortedBy { it.name.lowercase() }
-            itemsIndexed(sorted, key = { _, g -> g.groupId }) { index, g ->
-                val state by app.controller(g).state.collectAsState()
-                val mine = state.ledger.balances[state.myId] ?: 0L
-                GroupedRow(index, sorted.size, onClick = { onOpen(g) }) {
-                    Avatar(g.name, g.groupId, size = 52.dp, shape = MaterialTheme.shapes.medium)
-                    TwoLines(
-                        title = state.ledger.groupName ?: g.name,
-                        subtitle = "${state.ledger.members.size} people · ${state.ledger.expenses.count { !it.isDeleted }} expenses",
-                    )
-                    Column(horizontalAlignment = Alignment.End) {
-                        Text(
-                            when {
-                                mine > 0 -> "you get"
-                                mine < 0 -> "you owe"
-                                else -> "settled"
-                            },
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = padding.calculateBottomPadding() + 16.dp),
+            ) {
+                item { UpdateBanner(updater) }
+                if (groups.isNotEmpty()) item { MoneySummary(app, groups) }
+                if (groups.isEmpty()) {
+                    item {
+                        EmptyState(
+                            emoji = "🏠",
+                            title = "No groups yet",
+                            body = "Make one for your flat, then let roommates join with the code on its Sync tab.",
                         )
-                        if (mine != 0L) {
+                    }
+                } else {
+                    item { SectionTitle("Your groups") }
+                }
+                val sorted = groups.sortedBy { it.name.lowercase() }
+                itemsIndexed(sorted, key = { _, g -> g.groupId }) { index, g ->
+                    val state by app.controller(g).state.collectAsState()
+                    val mine = state.ledger.balances[state.myId] ?: 0L
+                    GroupedRow(index, sorted.size, onClick = { onOpen(g) }) {
+                        Avatar(g.name, g.groupId, size = 52.dp, shape = MaterialTheme.shapes.medium)
+                        TwoLines(
+                            title = state.ledger.groupName ?: g.name,
+                            subtitle = "${state.ledger.members.size} people · ${state.ledger.expenses.count { !it.isDeleted }} expenses",
+                        )
+                        Column(horizontalAlignment = Alignment.End) {
                             Text(
-                                Money.format(if (mine < 0) -mine else mine),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = if (mine > 0) MoneyColors.positive() else MoneyColors.negative(),
+                                when {
+                                    mine > 0 -> "you get"
+                                    mine < 0 -> "you owe"
+                                    else -> "settled"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            if (mine != 0L) {
+                                Text(
+                                    Money.format(if (mine < 0) -mine else mine),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = if (mine > 0) MoneyColors.positive() else MoneyColors.negative(),
+                                )
+                            }
                         }
                     }
                 }

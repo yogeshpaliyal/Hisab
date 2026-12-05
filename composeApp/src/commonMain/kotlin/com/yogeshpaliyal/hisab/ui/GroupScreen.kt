@@ -198,31 +198,33 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
                 onSelect = { scope.launch { pager.animateScrollToPage(it.ordinal) } },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
             )
-            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
-                when (GroupTab.entries[page]) {
-                    GroupTab.Expenses -> ExpensesTab(state, now, updater, radios, radioActions, onOpen = { editing = it })
-                    GroupTab.Balances -> BalancesTab(
-                        state,
-                        onReport = { reporting = true },
-                        onRenameMe = { renaming = true },
-                        onRevertPayment = { id -> scope.launch { controller.revertPayment(id)?.let { snackbar.showSnackbar(it) } } },
-                        onRestorePayment = { id -> scope.launch { controller.restorePayment(id)?.let { snackbar.showSnackbar(it) } } },
-                    ) { from, to, amount ->
-                        scope.launch {
-                            controller.recordPayment(from, to, amount).fold(
-                                onSuccess = { id ->
-                                    val result = snackbar.showSnackbar(
-                                        "Payment recorded: ${Money.format(amount)}",
-                                        actionLabel = "Undo",
-                                        duration = SnackbarDuration.Long,
-                                    )
-                                    if (result == SnackbarResult.ActionPerformed) controller.revertPayment(id)
-                                },
-                                onFailure = { snackbar.showSnackbar(it.message ?: "Couldn't record the payment") },
-                            )
+            SyncPullBox(syncing = state.syncingNow, onSync = { controller.syncNow() }, modifier = Modifier.fillMaxSize()) {
+                HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+                    when (GroupTab.entries[page]) {
+                        GroupTab.Expenses -> ExpensesTab(state, now, updater, radios, radioActions, onOpen = { editing = it })
+                        GroupTab.Balances -> BalancesTab(
+                            state,
+                            onReport = { reporting = true },
+                            onRenameMe = { renaming = true },
+                            onRevertPayment = { id -> scope.launch { controller.revertPayment(id)?.let { snackbar.showSnackbar(it) } } },
+                            onRestorePayment = { id -> scope.launch { controller.restorePayment(id)?.let { snackbar.showSnackbar(it) } } },
+                        ) { from, to, amount ->
+                            scope.launch {
+                                controller.recordPayment(from, to, amount).fold(
+                                    onSuccess = { id ->
+                                        val result = snackbar.showSnackbar(
+                                            "Payment recorded: ${Money.format(amount)}",
+                                            actionLabel = "Undo",
+                                            duration = SnackbarDuration.Long,
+                                        )
+                                        if (result == SnackbarResult.ActionPerformed) controller.revertPayment(id)
+                                    },
+                                    onFailure = { snackbar.showSnackbar(it.message ?: "Couldn't record the payment") },
+                                )
+                            }
                         }
+                        GroupTab.Sync -> SyncTab(app, state, now, controller, nearbyPermission, radios, radioActions, onShare = shareUpdates)
                     }
-                    GroupTab.Sync -> SyncTab(app, state, now, controller, nearbyPermission, radios, radioActions, onShare = shareUpdates)
                 }
             }
         }
