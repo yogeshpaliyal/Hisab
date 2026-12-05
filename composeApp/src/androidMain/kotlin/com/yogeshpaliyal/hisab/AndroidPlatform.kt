@@ -31,6 +31,7 @@ fun androidPlatformDeps(context: Context): PlatformDeps {
         background = AndroidBackgroundSync(app),
         notifier = AndroidChangeNotifier(app),
         radios = AndroidRadios(app),
+        qrScanner = null, // Android scans with Google's code scanner, from Compose
     )
 }
 

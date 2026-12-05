@@ -108,6 +108,16 @@ interface RadioMonitor {
     fun watch(listener: RadioListener)
 }
 
+interface QrScanListener {
+    fun onScanned(text: String)
+    fun onFailed(message: String)
+}
+
+/** A QR code scanner the platform shows itself (iOS: VisionKit). Android scans from Compose. */
+interface QrScanner {
+    fun scan(listener: QrScanListener)
+}
+
 class PlatformDeps(
     /** App-private folder where Hisab keeps its files. */
     val dataDir: String,
@@ -120,6 +130,8 @@ class PlatformDeps(
     val background: BackgroundSync?,
     /** Null where not supported yet (iOS). */
     val notifier: ChangeNotifier?,
-    /** Null where not supported yet (iOS): everything is assumed on. */
+    /** Null where not supported: everything is assumed on. */
     val radios: RadioMonitor?,
+    /** Null where the UI scans by itself (Android). */
+    val qrScanner: QrScanner?,
 )
