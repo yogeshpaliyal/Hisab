@@ -407,6 +407,7 @@ private fun SyncTab(
     onShare: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
+    val appSharing = rememberAppSharing()
     var copied by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     var importOutcome by remember { mutableStateOf<Result<ImportResult>?>(null) }
@@ -565,6 +566,19 @@ private fun SyncTab(
                         onClick = { clipboard.setText(AnnotatedString(state.inviteCode)); copied = true },
                         shape = MaterialTheme.shapes.large,
                     ) { Text(if (copied) "Copied ✓" else "Copy invite code") }
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "Roommate doesn't have Hisab yet? Send them the app first.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        appSharing.shareApk?.let { shareApk ->
+                            OutlinedButton(onClick = shareApk, shape = MaterialTheme.shapes.large) { Text("Send the app") }
+                        }
+                        OutlinedButton(onClick = appSharing.shareLink, shape = MaterialTheme.shapes.large) { Text("Send link") }
+                    }
                 }
             }
         }

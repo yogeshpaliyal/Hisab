@@ -35,6 +35,7 @@ fun SettingsScreen(app: HisabApp, updater: AppUpdater?, onBack: () -> Unit) {
     val updateState = updater?.state?.collectAsState()?.value
     val uri = LocalUriHandler.current
     val supportsWallpaper = dynamicColorScheme(false) != null
+    val appSharing = rememberAppSharing()
     var renaming by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     PlatformBackHandler(onBack = onBack)
@@ -106,6 +107,20 @@ fun SettingsScreen(app: HisabApp, updater: AppUpdater?, onBack: () -> Unit) {
             item {
                 GroupedRow(0, 1, onClick = { importing = true }) {
                     TwoLines("Import an update file", "A .hisab file a roommate sent you, or an invite code.")
+                }
+            }
+
+            item { SectionTitle("Share Hisab") }
+            appSharing.shareApk?.let { shareApk ->
+                item {
+                    GroupedRow(0, 2, onClick = shareApk) {
+                        TwoLines("Send the app", "Share this app as an APK file on WhatsApp, Nearby Share, Bluetooth…")
+                    }
+                }
+            }
+            item {
+                GroupedRow(if (appSharing.shareApk != null) 1 else 0, if (appSharing.shareApk != null) 2 else 1, onClick = appSharing.shareLink) {
+                    TwoLines("Send a download link", "A link to the latest Hisab on GitHub.")
                 }
             }
 
