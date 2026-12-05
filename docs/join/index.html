@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Join a group on Hisab</title>
+<meta name="description" content="You've been invited to split expenses on Hisab. No account, no server.">
+<meta property="og:title" content="Join my group on Hisab">
+<meta property="og:description" content="Split expenses together. Phones sync directly, no account, no server.">
+<meta property="og:image" content="https://yogeshpaliyal.github.io/Hisab/social-card.jpg">
+<meta name="theme-color" content="#0C2219">
+<link rel="icon" href="../mark.svg">
+<style>
+  :root { --bg: #0C2219; --card: #12301F; --text: #EAF6EF; --muted: #A9C9B8; --mint: #89F8C7; --on-mint: #003826; --line: #2C5A47; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px;
+    background: radial-gradient(900px 700px at 70% 20%, #14402F, var(--bg) 60%, #08160F); color: var(--text);
+    font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { width: 100%; max-width: 420px; text-align: center; }
+  .logo { width: 88px; height: 88px; margin: 0 auto 20px; }
+  h1 { font-size: 28px; line-height: 1.2; margin: 0 0 8px; letter-spacing: -0.5px; }
+  p { color: var(--muted); margin: 0 0 24px; }
+  .btn { display: block; width: 100%; padding: 16px; border-radius: 999px; font-weight: 700; font-size: 17px;
+    text-decoration: none; border: 0; cursor: pointer; margin-bottom: 12px; font-family: inherit; }
+  .primary { background: var(--mint); color: var(--on-mint); }
+  .secondary { background: transparent; color: var(--text); border: 2px solid var(--line); }
+  .steps { text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 24px; padding: 18px 20px; margin-top: 12px; color: var(--muted); font-size: 15px; }
+  .steps b { color: var(--text); }
+  .steps ol { margin: 8px 0 0; padding-left: 20px; }
+  .note { font-size: 13px; margin-top: 20px; }
+  .bad h1 { font-size: 22px; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <svg class="logo" viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="23" fill="#0F2F24" stroke="#2C5A47" stroke-width="1.2"/><circle cx="50" cy="50" r="31" fill="#89F8C7"/><rect x="12" y="40.5" width="76" height="6.5" fill="#0F2F24"/><rect x="12" y="53" width="76" height="6.5" fill="#0F2F24"/></svg>
+
+  <section id="ok" hidden>
+    <h1>You're invited to <span id="name">a group</span></h1>
+    <p>Split expenses together on Hisab. Phones sync directly, no account, no server.</p>
+    <a id="open" class="btn primary" href="#">Open in Hisab</a>
+    <button id="copy" class="btn secondary" type="button">Copy invite link</button>
+    <div class="steps">
+      <b>Don't have Hisab yet?</b>
+      <ol>
+        <li id="get"><a id="getLink" style="color:var(--mint)" href="https://github.com/yogeshpaliyal/Hisab/releases/latest">Download Hisab</a></li>
+        <li>Come back to this page and tap <b>Open in Hisab</b>, or copy the link and paste it in Hisab's <b>Join group</b>.</li>
+      </ol>
+    </div>
+    <p class="note">The invite stays on your phone: it's in the part of the link after "#", which browsers never send to any server.</p>
+  </section>
+
+  <section id="bad" class="bad" hidden>
+    <h1>This invite link looks incomplete</h1>
+    <p>Ask for the link again, and make sure the whole thing was copied, including everything after "#".</p>
+    <a class="btn secondary" href="https://github.com/yogeshpaliyal/Hisab">About Hisab</a>
+  </section>
+</main>
+<script>
+(function () {
+  var code = decodeURIComponent((location.hash || "").slice(1)).trim();
+  if (code.length < 40) { document.getElementById("bad").hidden = false; return; }
+  document.getElementById("ok").hidden = false;
+
+  // Show the group name: compact invites are base64url of [2][16-byte id][32-byte key][name].
+  try {
+    var b64 = code.replace(/-/g, "+").replace(/_/g, "/");
+    while (b64.length % 4) b64 += "=";
+    var bin = atob(b64);
+    var bytes = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    var name = null;
+    if (bytes[0] === 2 && bytes.length > 49) name = new TextDecoder().decode(bytes.slice(49));
+    else { var j = JSON.parse(new TextDecoder().decode(bytes)); name = j && j.name; }
+    if (name) document.getElementById("name").textContent = "“" + name + "”";
+  } catch (e) {}
+
+  var ua = navigator.userAgent;
+  var android = /Android/i.test(ua);
+  var ios = /iPhone|iPad|iPod/i.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  var releases = "https://github.com/yogeshpaliyal/Hisab/releases/latest";
+  var open = document.getElementById("open");
+  if (android) {
+    open.href = "intent://join/" + code + "#Intent;scheme=hisab;S.browser_fallback_url=" + encodeURIComponent(releases) + ";end";
+  } else {
+    open.href = "hisab://join/" + code;
+  }
+  if (ios) {
+    document.getElementById("getLink").textContent = "Get the iPhone beta (.ipa, installed with Sideloadly)";
+  } else if (android) {
+    document.getElementById("getLink").textContent = "Download Hisab for Android (the .apk file)";
+  } else {
+    open.hidden = true;
+    document.getElementById("getLink").textContent = "Open this link on your phone, or download Hisab";
+  }
+
+  var copy = document.getElementById("copy");
+  copy.addEventListener("click", function () {
+    var done = function () { copy.textContent = "Copied ✓"; };
+    if (navigator.clipboard) navigator.clipboard.writeText(location.href).then(done, function () {});
+    else {
+      var t = document.createElement("textarea"); t.value = location.href; document.body.appendChild(t);
+      t.select(); try { document.execCommand("copy"); done(); } catch (e) {} t.remove();
+    }
+  });
+})();
+</script>
+</body>
+</html>
