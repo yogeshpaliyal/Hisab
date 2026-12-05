@@ -228,7 +228,7 @@ jobs:
 
   # Unsigned iPhone build for sideloading (Sideloadly/AltStore sign it with the user's own
   # Apple ID). Runs after the release is published, from the release tag, and attaches the .ipa.
-  # If it fails, the Android release is already out; rerun just this job from the Actions tab.
+  # If it fails, the Android release is already out: run "iOS build" with the release tag.
   ios:
     needs: release
     runs-on: macos-15

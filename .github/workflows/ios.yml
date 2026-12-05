@@ -1,15 +1,31 @@
 name: iOS build
 
 # Manual only (Actions tab > iOS build > Run workflow): checks the Kotlin framework and the
-# Swift app still build. Not run on pushes for now.
+# Swift app still build, and keeps an unsigned .ipa as a run artifact. Not run on pushes for now.
+# Give a release tag (e.g. v0.2.0) to build that release instead and attach its .ipa to it,
+# for when the Release workflow's iOS job failed.
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to build and attach the .ipa to (leave empty for a test build)
+        required: false
+        default: ""
+
+permissions:
+  contents: write
 
 jobs:
   ios:
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      # Linking the release framework needs more than Gradle's old 2 GB (older tags still say 2 GB).
+      - name: Gradle heap
+        run: sed -i '' -E 's/^org.gradle.jvmargs=-Xmx[0-9]+[mg]/org.gradle.jvmargs=-Xmx4g/' gradle.properties
 
       - uses: actions/setup-java@v5
         with:
@@ -43,6 +59,15 @@ jobs:
           cp -R build/ios/Release-iphoneos/Hisab.app ipa/Payload/
           (cd ipa && zip -qry ../hisab-unsigned.ipa Payload)
           ls -lh hisab-unsigned.ipa
+
+      - name: Attach to the release
+        if: inputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          cp hisab-unsigned.ipa "hisab-$TAG.ipa"
+          gh release upload "$TAG" "hisab-$TAG.ipa" --clobber
 
       - uses: actions/upload-artifact@v4
         with:
