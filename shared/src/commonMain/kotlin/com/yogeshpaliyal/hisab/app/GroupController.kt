@@ -71,6 +71,8 @@ data class GroupUiState(
     /** One-line diagnostics per transport, shown on the Sync tab. */
     val wifiStatus: String = "Off",
     val nearbyStatus: String = "Off",
+    /** A sync with some phone is in progress right now (for the spinning sync icon). */
+    val syncingNow: Boolean = false,
 )
 
 /**
@@ -159,6 +161,7 @@ class GroupController internal constructor(
     suspend fun revertPayment(id: String): String? = change { replica.revertSettlement(id) }
     suspend fun restorePayment(id: String): String? = change { replica.restoreSettlement(id) }
     suspend fun announceName(name: String): String? = change { replica.setMyName(name) }
+    suspend fun renameGroup(name: String): String? = change { replica.renameGroup(name) }
 
     // ---- share / import (for roommates who aren't nearby) --------------------------------------
 
@@ -358,7 +361,23 @@ class GroupController internal constructor(
         runWifiSession(socket, shortId)
     }
 
-    private suspend fun runWifiSession(socket: Socket, shortId: String?) {
+    private var activeSessions = 0
+
+    /** Marks a sync as running for the spinning icon while [block] runs. */
+    private suspend fun <T> syncing(block: suspend () -> T): T {
+        activeSessions++
+        _state.update { it.copy(syncingNow = true) }
+        try {
+            return block()
+        } finally {
+            activeSessions--
+            if (activeSessions == 0) _state.update { it.copy(syncingNow = false) }
+        }
+    }
+
+    private suspend fun runWifiSession(socket: Socket, shortId: String?) = syncing { runWifiSessionNow(socket, shortId) }
+
+    private suspend fun runWifiSessionNow(socket: Socket, shortId: String?) {
         val before = lock.withLock { replica.state() }
         val session = SyncSession(replica, info.groupId, myName = me().name)
         val outcome = runCatching { LanTransport.run(socket, session, cipher, lock) }
@@ -430,7 +449,9 @@ class GroupController internal constructor(
         transport.connect(endpointId)
     }
 
-    private suspend fun runNearbySession(endpointId: String, shortId: String?) {
+    private suspend fun runNearbySession(endpointId: String, shortId: String?) = syncing { runNearbySessionNow(endpointId, shortId) }
+
+    private suspend fun runNearbySessionNow(endpointId: String, shortId: String?) {
         val transport = nearby ?: return
         if (shortId == null) {
             transport.disconnect(endpointId) // not one of ours

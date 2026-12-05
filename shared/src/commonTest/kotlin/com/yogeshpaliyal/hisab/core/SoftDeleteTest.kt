@@ -60,3 +60,27 @@ class SoftDeleteTest {
         assertEquals(a.state(), b.state())
     }
 }
+
+class RenameGroupTest {
+    @Test
+    fun renaming_the_group_reaches_everyone_and_the_latest_name_wins() {
+        val clock = FakeClock()
+        val a = device("A", clock); val b = device("B", clock)
+        a.createGroup(GROUP, "Test Home", "Asha")
+        syncInMemory(a, b); b.setMyName("Bala"); syncInMemory(a, b)
+
+        clock.millis += 1000
+        val before = a.state()
+        b.renameGroup("Flat 302")
+        syncInMemory(a, b)
+        assertEquals("Flat 302", a.state().groupName)
+        assertEquals(GROUP, a.state().groupId)
+        val last = b.store.all().filter { it.author == "B" }.takeLast(1)
+        assertEquals(listOf("Bala renamed the group to “Flat 302”"), Changes.describe(last, before, a.state(), myId = "A"))
+
+        clock.millis += 1000
+        a.renameGroup("Flat 302, Marathahalli")
+        syncInMemory(a, b)
+        assertEquals("Flat 302, Marathahalli", b.state().groupName)
+    }
+}

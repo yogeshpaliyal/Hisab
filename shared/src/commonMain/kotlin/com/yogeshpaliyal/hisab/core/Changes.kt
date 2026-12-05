@@ -63,7 +63,9 @@ object Changes {
                 is Payload.MemberJoined -> if (!mine && p.memberId !in before.members) {
                     lines += "${p.name} joined"
                 }
-                is Payload.GroupCreated -> Unit
+                is Payload.GroupCreated -> if (!mine && before.groupName != null && p.name != before.groupName) {
+                    lines += "$who renamed the group to “${p.name}”"
+                }
             }
         }
         return lines

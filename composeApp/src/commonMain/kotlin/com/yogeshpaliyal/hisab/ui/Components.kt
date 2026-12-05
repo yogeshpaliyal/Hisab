@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +41,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.ui.graphics.graphicsLayer
 
 /** A coloured initial, used for people and expenses. The colour is stable for a given key. */
 @Composable
@@ -280,5 +283,45 @@ fun HisabMark(size: Dp, coin: Color = Color(0xFF89F8C7), tile: Color? = Color(0x
             drawRect(coin, topLeft = Offset(0f, 47f * u), size = Size(100 * u, 6f * u))
             drawRect(coin, topLeft = Offset(0f, 59.5f * u), size = Size(100 * u, 40.5f * u))
         }
+    }
+}
+
+/**
+ * The sync icon: spins while a sync is running (and briefly after a tap, so the tap is felt
+ * even when it finishes instantly). Tapping syncs now.
+ */
+@Composable
+fun SyncButton(syncing: Boolean, onClick: () -> Unit) {
+    var tappedAt by androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(0L) }
+    var spinning by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(syncing, tappedAt) {
+        if (syncing || tappedAt > 0) spinning = true
+        if (!syncing) {
+            kotlinx.coroutines.delay(1_200)
+            spinning = false
+        }
+    }
+    val rotation = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(0f) }
+    androidx.compose.runtime.LaunchedEffect(spinning) {
+        if (spinning) {
+            while (true) {
+                rotation.animateTo(
+                    rotation.value + 360f,
+                    androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.LinearEasing),
+                )
+            }
+        } else {
+            // Finish the turn instead of stopping mid-way.
+            val rest = kotlin.math.ceil(rotation.value / 360f) * 360f
+            rotation.animateTo(rest, androidx.compose.animation.core.tween(300))
+        }
+    }
+    androidx.compose.material3.IconButton(onClick = { tappedAt++; onClick() }) {
+        androidx.compose.material3.Icon(
+            androidx.compose.material.icons.Icons.Default.Refresh,
+            contentDescription = if (spinning) "Syncing" else "Sync now",
+            tint = if (spinning) MaterialTheme.colorScheme.primary else androidx.compose.material3.LocalContentColor.current,
+            modifier = Modifier.graphicsLayer { rotationZ = rotation.value },
+        )
     }
 }

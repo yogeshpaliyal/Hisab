@@ -31,6 +31,11 @@ data class Envelope(
 
 @Serializable
 sealed interface Payload {
+    /**
+     * Creates the group; sent again with the same id to rename it (the latest name wins).
+     * Reusing this event keeps renames readable by older app versions, which just keep the
+     * first name.
+     */
     @Serializable
     @SerialName("group_created")
     data class GroupCreated(val groupId: String, val name: String, val currency: String = "INR") : Payload

@@ -30,6 +30,15 @@ class Replica(
         emit(Payload.MemberJoined(memberId, myName))
     }
 
+    /** Renames the group for everyone in it. */
+    fun renameGroup(name: String) {
+        val trimmed = name.trim()
+        require(trimmed.isNotEmpty()) { "Enter a name" }
+        val state = state()
+        val id = requireNotNull(state.groupId) { "Sync with a roommate first: the group's details haven't arrived yet" }
+        emit(Payload.GroupCreated(id, trimmed, state.currency))
+    }
+
     fun setMyName(name: String) {
         emit(Payload.MemberJoined(memberId, name))
     }
