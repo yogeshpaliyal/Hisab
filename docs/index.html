@@ -1,0 +1,373 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hisab: split expenses with your group, no server</title>
+<meta name="description" content="Hisab keeps a shared account book on everyone's phone. Add a bill and it reaches the others over Wi-Fi, Bluetooth or a WhatsApp file. Free and open source, no sign-up, no server.">
+<meta property="og:title" content="Hisab: split expenses with your group">
+<meta property="og:description" content="A shared account book on everyone's phone. Syncs phone to phone over Wi-Fi, Bluetooth or WhatsApp. No sign-up, no server.">
+<meta property="og:image" content="https://github.yogeshpaliyal.com/Hisab/social-card.jpg">
+<meta property="og:url" content="https://github.yogeshpaliyal.com/Hisab/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0F2F24">
+<link rel="icon" href="mark.svg">
+<link rel="preload" href="fonts/Bitter.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+  @font-face { font-family: "Bitter"; src: url(fonts/Bitter.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+  @font-face { font-family: "DM Sans"; src: url(fonts/DMSans.woff2) format("woff2"); font-weight: 100 1000; font-display: swap; }
+
+  :root {
+    --ink: #0F2F24;        /* deep green: text and the dark bands */
+    --green: #006C4C;      /* links, buttons */
+    --mint: #89F8C7;       /* highlights on dark */
+    --paper: #F3F8F2;      /* ledger paper */
+    --rule: #CFE0D6;       /* ruled lines */
+    --margin: #C9423A;     /* the ledger's red margin line; also "owes" */
+    --muted: #4D6158;
+    --serif: "Bitter", Georgia, serif;
+    --sans: "DM Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 400 18px/1.6 var(--sans); }
+  a { color: var(--green); text-underline-offset: 3px; }
+  a:focus-visible, button:focus-visible, summary:focus-visible { outline: 3px solid var(--margin); outline-offset: 3px; border-radius: 6px; }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 24px; }
+  h1, h2, h3 { font-family: var(--serif); font-weight: 700; line-height: 1.12; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: clamp(30px, 4vw, 44px); max-width: 18ch; }
+  h3 { font-size: 21px; line-height: 1.3; }
+  p { margin: 0; }
+
+  /* ---------- top bar ---------- */
+  .top { display: flex; align-items: center; justify-content: space-between; padding: 22px 0; }
+  .brand { display: flex; align-items: center; gap: 12px; color: var(--ink); text-decoration: none; font: 700 24px var(--serif); }
+  .brand svg { width: 40px; height: 40px; }
+  .top nav { display: flex; gap: 24px; font-size: 16px; }
+  .top nav a { color: var(--ink); text-decoration: none; }
+  .top nav a:hover { text-decoration: underline; }
+
+  /* ---------- hero ---------- */
+  .hero > * { min-width: 0; }
+  .hero { display: grid; grid-template-columns: 1.05fr 1fr; gap: 56px; align-items: center; padding: 40px 0 88px; }
+  .hero h1 { font-size: clamp(40px, 5.6vw, 68px); max-width: 13ch; }
+  .lede { margin-top: 22px; font-size: 20px; max-width: 34ch; color: #24443A; }
+  .ctas { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; padding: 15px 24px; border-radius: 14px; font: 600 17px var(--sans); text-decoration: none; }
+  .btn svg { width: 20px; height: 20px; flex: none; }
+  .btn.primary { background: var(--ink); color: #fff; }
+  .btn.primary:hover { background: #18463A; }
+  .btn.ghost { color: var(--ink); box-shadow: inset 0 0 0 2px var(--ink); }
+  .btn.ghost:hover { background: #E3EEE6; }
+  .small { margin-top: 14px; font-size: 15px; color: var(--muted); }
+
+  /* The ledger page: the one loud thing on this site. */
+  .ledger { position: relative; background: #FCFEFB; border-radius: 6px 18px 18px 6px; padding: 26px 22px 22px 64px;
+    box-shadow: 0 1px 0 #DCE8E0, 0 24px 48px -24px rgba(15, 47, 36, 0.35); transform: rotate(-1deg); }
+  .ledger::before { content: ""; position: absolute; top: 0; bottom: 0; left: 46px; width: 2px; background: var(--margin); opacity: 0.8; }
+  .ledger::after { content: ""; position: absolute; top: 0; bottom: 0; left: 50px; width: 1px; background: var(--margin); opacity: 0.45; }
+  .ledger header { display: flex; justify-content: space-between; align-items: baseline; padding-bottom: 10px; border-bottom: 1px solid var(--rule); font-family: var(--serif); }
+  .ledger header b { font-size: 22px; }
+  .ledger header span { font-size: 15px; color: var(--muted); }
+  .row { display: grid; grid-template-columns: 58px 1fr auto; align-items: center; gap: 8px; min-height: 52px; padding: 6px 0; border-bottom: 1px solid var(--rule); font-size: 16px; }
+  .row .d { font-family: var(--serif); color: var(--muted); font-size: 14px; }
+  .row .what { display: flex; flex-direction: column; line-height: 1.2; }
+  .row .what b { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+  .row .what small { font-size: 12.5px; color: var(--muted); }
+  .row .amt { font: 600 17px var(--serif); font-variant-numeric: tabular-nums; }
+  .row.struck .what b, .row.struck .amt { text-decoration: line-through; text-decoration-color: var(--margin); color: #7C8F86; }
+  .arrived { display: inline-block; background: var(--mint); color: var(--ink); font-size: 12px; font-weight: 600;
+    padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
+  .arrived .s { display: none; }
+  .totals { margin-top: 14px; border-top: 2px solid var(--ink); }
+  .totals .row { min-height: 44px; border-bottom: 0; }
+  .totals .owes { color: var(--margin); }
+
+  /* One orchestrated moment: the entries are written in, then the settle-up appears. */
+  @media (prefers-reduced-motion: no-preference) {
+    .js .ledger .row, .js .ledger .totals { opacity: 0; transform: translateX(-6px); animation: write 0.45s ease-out forwards; }
+    .js .ledger .row:nth-of-type(1) { animation-delay: 0.25s; }
+    .js .ledger .row:nth-of-type(2) { animation-delay: 0.7s; }
+    .js .ledger .row:nth-of-type(3) { animation-delay: 1.15s; }
+    .js .ledger .row:nth-of-type(4) { animation-delay: 1.6s; }
+    .js .ledger .row:nth-of-type(5) { animation-delay: 2.05s; }
+    .js .ledger .totals { animation-delay: 2.7s; }
+    .js .ledger .totals .row { animation: none; opacity: 1; transform: none; }
+    .js .arrived { opacity: 0; animation: pop 0.35s ease-out 1.35s forwards; }
+    @keyframes write { to { opacity: 1; transform: none; } }
+    @keyframes pop { from { opacity: 0; transform: scale(0.8); } to { opacity: 1; transform: scale(1); } }
+  }
+
+  /* ---------- who it's for ---------- */
+  .who { padding: 24px 0 96px; }
+  .who-grid { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 36px; border-top: 2px solid var(--ink); }
+  .who-grid div { padding: 22px 22px 0 0; }
+  .who-grid div + div { padding-left: 22px; border-left: 1px solid var(--rule); }
+  .who-grid p { margin-top: 8px; font-size: 16.5px; color: #2C4A40; }
+
+  /* ---------- the relay (dark band) ---------- */
+  .relay { background: var(--ink); color: #E6F4EC; padding: 96px 0; }
+  .relay h2 { color: #fff; }
+  .relay .intro { margin-top: 18px; max-width: 58ch; color: #BFD9CB; }
+  .steps { list-style: none; padding: 0; margin: 56px 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; counter-reset: step; }
+  .steps li { position: relative; padding: 0 28px 0 0; counter-increment: step; }
+  .steps li + li { padding-left: 28px; }
+  .steps .phone { width: 92px; height: 150px; border-radius: 20px; border: 2px solid #3E6B58; background: #143D2F; position: relative; margin-bottom: 22px; }
+  .steps .phone .entry { position: absolute; left: 10px; right: 10px; top: 40px; height: 26px; border-radius: 7px; background: var(--mint); }
+  .steps .phone .entry.old { top: 74px; background: #2C5A47; }
+  .steps .phone .entry.old2 { top: 108px; background: #2C5A47; }
+  .steps .phone::after { content: counter(step); position: absolute; left: 10px; top: 8px; font: 700 15px var(--serif); color: var(--mint); }
+  .steps li:not(:last-child) .phone::before { content: ""; position: absolute; left: calc(100% + 14px); top: 53px; width: calc(100% + 60px); max-width: 190px;
+    border-top: 2px dashed #4F8A70; }
+  .steps h3 { color: #fff; }
+  .steps p { margin-top: 8px; font-size: 16.5px; color: #BFD9CB; max-width: 30ch; }
+  .relay .ways { margin-top: 64px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 28px; border-top: 1px solid #2C5A47; padding-top: 28px; }
+  .relay .ways b { color: var(--mint); font-family: var(--serif); font-size: 19px; display: block; }
+  .relay .ways p { margin-top: 6px; font-size: 16px; color: #BFD9CB; }
+
+  /* ---------- features: a ruled register ---------- */
+  .features { padding: 96px 0; }
+  .register { margin-top: 40px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 56px; }
+  .register div { display: grid; grid-template-columns: 200px 1fr; gap: 18px; padding: 18px 0; border-bottom: 1px solid var(--rule); }
+  .register dt { font: 700 18px/1.35 var(--serif); margin: 0; }
+  .register dd { margin: 0; font-size: 16.5px; color: #2C4A40; }
+
+  /* ---------- privacy ---------- */
+  .privacy { padding: 0 0 96px; }
+  .privacy h2 { font-size: clamp(26px, 3vw, 34px); max-width: 26ch; }
+  .privacy .box { display: grid; grid-template-columns: auto 1fr; gap: 28px; align-items: start; border-left: 4px solid var(--margin); padding: 6px 0 6px 28px; }
+  .privacy svg { width: 44px; height: 44px; }
+  .privacy p { margin-top: 12px; max-width: 64ch; color: #2C4A40; }
+
+  /* ---------- get it ---------- */
+  .get { background: #E3EEE6; padding: 88px 0; }
+  .get-grid { margin-top: 40px; display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
+  .get-grid h3 { display: flex; align-items: center; gap: 10px; }
+  .get-grid h3 svg { width: 26px; height: 26px; }
+  .get-grid p, .get-grid li { font-size: 16.5px; color: #2C4A40; }
+  .get-grid p { margin-top: 10px; }
+  .get-grid ol { margin: 14px 0 0; padding-left: 22px; }
+  .get-grid li + li { margin-top: 6px; }
+  .get-grid .btn { margin-top: 20px; }
+
+  /* ---------- FAQ ---------- */
+  .faq { padding: 96px 0; }
+  .faq .list { margin-top: 32px; max-width: 760px; border-top: 2px solid var(--ink); }
+  details { border-bottom: 1px solid var(--rule); }
+  summary { cursor: pointer; list-style: none; padding: 20px 40px 20px 0; position: relative; font: 600 19px/1.4 var(--serif); }
+  summary::-webkit-details-marker { display: none; }
+  summary::after { content: "+"; position: absolute; right: 6px; top: 16px; font: 400 26px var(--sans); color: var(--green); }
+  details[open] summary::after { content: "−"; }
+  details p { padding: 0 0 22px; font-size: 16.5px; color: #2C4A40; max-width: 64ch; }
+
+  footer { border-top: 1px solid var(--rule); padding: 32px 0 48px; font-size: 15px; color: var(--muted); }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: space-between; }
+  footer nav { display: flex; flex-wrap: wrap; gap: 20px; }
+
+  /* ---------- small screens ---------- */
+  @media (max-width: 900px) {
+    .hero { grid-template-columns: minmax(0, 1fr); gap: 48px; padding-top: 16px; }
+    .ledger { transform: none; }
+    .who-grid { grid-template-columns: 1fr 1fr; }
+    .who-grid div:nth-child(3) { padding-left: 0; border-left: 0; }
+    .who-grid div:nth-child(n+3) { margin-top: 20px; }
+    .steps { grid-template-columns: 1fr; gap: 40px; }
+    .steps li, .steps li + li { padding: 0; display: grid; grid-template-columns: 92px 1fr; gap: 22px; align-items: start; }
+    .steps .phone { margin: 0; }
+    .steps li:not(:last-child) .phone::before { display: none; }
+    .relay .ways { grid-template-columns: 1fr; }
+    .register { grid-template-columns: 1fr; }
+    .get-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 560px) {
+    body { font-size: 17px; }
+    .top nav a:not(.gh) { display: none; }
+    .who-grid { grid-template-columns: 1fr; }
+    .who-grid div, .who-grid div + div { padding: 18px 0 0; border-left: 0; margin-top: 0 !important; }
+    .register div { grid-template-columns: 1fr; gap: 4px; }
+    .ledger { padding-left: 56px; }
+    .ledger::before { left: 38px; } .ledger::after { left: 42px; }
+    .row { grid-template-columns: 44px minmax(0, 1fr) auto; font-size: 15px; }
+    .row .amt { font-size: 15px; }
+    .arrived .l { display: none; } .arrived .s { display: inline; }
+    .ledger { padding-right: 16px; }
+  }
+</style>
+</head>
+<body>
+<script>document.documentElement.classList.add("js")</script>
+
+<div class="wrap">
+  <div class="top">
+    <a class="brand" href="./" aria-label="Hisab home">
+      <svg viewBox="0 0 100 100" aria-hidden="true"><rect width="100" height="100" rx="23" fill="#0F2F24"/><circle cx="50" cy="50" r="31" fill="#89F8C7"/><rect x="12" y="40.5" width="76" height="6.5" fill="#0F2F24"/><rect x="12" y="53" width="76" height="6.5" fill="#0F2F24"/></svg>
+      Hisab
+    </a>
+    <nav aria-label="Main">
+      <a href="#how">How it syncs</a>
+      <a href="#get">Download</a>
+      <a class="gh" href="https://github.com/yogeshpaliyal/Hisab">GitHub</a>
+    </nav>
+  </div>
+
+  <section class="hero">
+    <div>
+      <h1>The shared account book that lives on your phones.</h1>
+      <p class="lede">Add a bill and it reaches everyone in the group over Wi-Fi, Bluetooth or a WhatsApp file. No sign-up, no server, nothing to pay.</p>
+      <div class="ctas">
+        <a class="btn primary" id="apk" href="https://github.com/yogeshpaliyal/Hisab/releases/latest">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M17.6 9.48l1.84-3.18a.38.38 0 0 0-.66-.38l-1.86 3.22a11.4 11.4 0 0 0-9.84 0L5.22 5.92a.38.38 0 1 0-.66.38L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>
+          Download for Android
+        </a>
+        <a class="btn ghost" href="#iphone">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.37 12.6c-.02-2.3 1.88-3.4 1.97-3.46a4.24 4.24 0 0 0-3.34-1.8c-1.42-.15-2.77.83-3.49.83-.72 0-1.83-.81-3-.79a4.45 4.45 0 0 0-3.76 2.28c-1.6 2.78-.41 6.9 1.15 9.16.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.24-.02 2.02-1.12 2.77-2.23a9.9 9.9 0 0 0 1.26-2.58 4 4 0 0 1-2.37-3.69zM14.1 5.86A4.1 4.1 0 0 0 15.07 3a4.17 4.17 0 0 0-2.7 1.4 3.9 3.9 0 0 0-.99 2.83 3.45 3.45 0 0 0 2.72-1.37z"/></svg>
+          iPhone beta
+        </a>
+      </div>
+      <p class="small"><span id="version">Free and open source.</span> Android 8.0 or later. Updates itself from inside the app.</p>
+    </div>
+
+    <div class="ledger" role="img" aria-label="A page of the shared account book for Flat 302 in December: rent, groceries, Wi-Fi and a gas cylinder, with a deleted snacks entry crossed out, and who pays whom at the bottom.">
+      <header><b>Flat 302</b><span>December</span></header>
+      <div class="row"><span class="d">1 Dec</span><span class="what"><b>Rent</b><small>Asha paid</small></span><span class="amt">₹18,000.00</span></div>
+      <div class="row"><span class="d">3 Dec</span><span class="what"><b>Groceries <span class="arrived"><span class="l">from Bala's phone, over Bluetooth</span><span class="s">via Bluetooth</span></span></b><small>Bala paid, edited the amount</small></span><span class="amt">₹1,860.00</span></div>
+      <div class="row"><span class="d">5 Dec</span><span class="what"><b>Wi-Fi bill</b><small>Chetan paid</small></span><span class="amt">₹999.00</span></div>
+      <div class="row struck"><span class="d">6 Dec</span><span class="what"><b>Snacks</b><small>Deleted by Chetan, can be restored</small></span><span class="amt">₹240.00</span></div>
+      <div class="row"><span class="d">8 Dec</span><span class="what"><b>Gas cylinder</b><small>Bala paid</small></span><span class="amt">₹1,101.00</span></div>
+      <div class="totals">
+        <div class="row"><span class="d">Settle</span><span class="what"><b>Bala pays Asha</b></span><span class="amt owes">₹4,359.00</span></div>
+        <div class="row"><span class="d"></span><span class="what"><b>Chetan pays Asha</b></span><span class="amt owes">₹6,321.00</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="who" aria-labelledby="who-h">
+    <h2 id="who-h">For any group that shares costs in person.</h2>
+    <div class="who-grid">
+      <div><h3>Flatmates</h3><p>Rent, groceries, the Wi-Fi bill and the cook's salary, month after month.</p></div>
+      <div><h3>Trips</h3><p>Hotels, cabs and dinners, even in the hills with no signal. Add friends who don't have the app.</p></div>
+      <div><h3>Hostels and PGs</h3><p>Mess bills and shared supplies for one room or a whole floor.</p></div>
+      <div><h3>Couples</h3><p>Who paid for what, without a spreadsheet or an argument.</p></div>
+    </div>
+  </section>
+</div>
+
+<section class="relay" id="how" aria-labelledby="how-h">
+  <div class="wrap">
+    <h2 id="how-h">Changes travel from phone to phone.</h2>
+    <p class="intro">Every phone keeps the whole account book. When two phones from the group come near each other, they swap only what the other is missing, including changes they picked up from someone else.</p>
+    <ol class="steps">
+      <li>
+        <div class="phone" aria-hidden="true"><div class="entry"></div><div class="entry old"></div><div class="entry old2"></div></div>
+        <div><h3>Asha adds the gas bill</h3><p>At home, on her phone. Nobody else needs to be online.</p></div>
+      </li>
+      <li>
+        <div class="phone" aria-hidden="true"><div class="entry"></div><div class="entry old"></div><div class="entry old2"></div></div>
+        <div><h3>Bala's phone picks it up</h3><p>His phone is on the same Wi-Fi, so it syncs within seconds, even with Hisab closed.</p></div>
+      </li>
+      <li>
+        <div class="phone" aria-hidden="true"><div class="entry"></div><div class="entry old"></div><div class="entry old2"></div></div>
+        <div><h3>Chetan gets it from Bala</h3><p>They meet at college. Bluetooth passes Asha's bill along, though Chetan never met Asha that day.</p></div>
+      </li>
+    </ol>
+    <div class="ways">
+      <div><b>Same Wi-Fi</b><p>Phones on your home network find each other. Works between Android and iPhone.</p></div>
+      <div><b>Bluetooth nearby</b><p>No shared Wi-Fi needed, on Android. Handy on trips and in hostels.</p></div>
+      <div><b>A file on WhatsApp</b><p>Someone away? Send a small encrypted file. Tapping it opens Hisab and merges it in.</p></div>
+    </div>
+  </div>
+</section>
+
+<div class="wrap">
+  <section class="features" aria-labelledby="feat-h">
+    <h2 id="feat-h">Everything a shared account book needs.</h2>
+    <dl class="register">
+      <div><dt>Split any way</dt><dd>Equally, exact amounts, percentages or shares like 2:1:1. Amounts are kept to the paisa, so totals always add up.</dd></div>
+      <div><dt>Settle up</dt><dd>See who owes whom and the fewest payments that clear it all. Record part payments, undo a mistake.</dd></div>
+      <div><dt>Nothing disappears</dt><dd>An edited bill shows who changed what, and when. Deleted ones stay crossed out until someone restores them.</dd></div>
+      <div><dt>Know what changed</dt><dd>After a sync, a notification lists what the others added, edited or deleted.</dd></div>
+      <div><dt>People without the app</dt><dd>Add a friend who hasn't installed Hisab. If they install it later, they take over their name and balance.</dd></div>
+      <div><dt>Reports and PDF</dt><dd>What the group spent in any date range, each person's real share, and a PDF to share or keep.</dd></div>
+      <div><dt>Invite with a link</dt><dd>Send a link on WhatsApp or show a QR code. One tap and they're in the group.</dd></div>
+      <div><dt>Backed up</dt><dd>Android's encrypted Google backup and iCloud bring you back as the same person on a new phone.</dd></div>
+    </dl>
+  </section>
+
+  <section class="privacy" aria-labelledby="priv-h">
+    <div class="box">
+      <svg viewBox="0 0 24 24" fill="none" stroke="#0F2F24" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="10" width="16" height="11" rx="2.5"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+      <div>
+        <h2 id="priv-h">Your group's money stays between your group's phones.</h2>
+        <p>There's no Hisab server and no account, so there's nothing to hack or sell. Every sync and every shared file is encrypted with a key only your group's phones have. No ads, no analytics. <a href="https://github.com/yogeshpaliyal/Hisab/blob/main/PRIVACY.md">Read the privacy policy</a>.</p>
+      </div>
+    </div>
+  </section>
+</div>
+
+<section class="get" id="get" aria-labelledby="get-h">
+  <div class="wrap">
+    <h2 id="get-h">Get Hisab.</h2>
+    <div class="get-grid">
+      <div>
+        <h3><svg viewBox="0 0 24 24" fill="#0F2F24" aria-hidden="true"><path d="M17.6 9.48l1.84-3.18a.38.38 0 0 0-.66-.38l-1.86 3.22a11.4 11.4 0 0 0-9.84 0L5.22 5.92a.38.38 0 1 0-.66.38L6.4 9.48A10.8 10.8 0 0 0 1 18h22a10.8 10.8 0 0 0-5.4-8.52zM7 15.25a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5zm10 0a1.25 1.25 0 1 1 0-2.5 1.25 1.25 0 0 1 0 2.5z"/></svg>Android</h3>
+        <p>Download the APK and open it. Android asks once to allow installs from your browser. After that, Hisab tells you about new versions and updates itself.</p>
+        <a class="btn primary" id="apk2" href="https://github.com/yogeshpaliyal/Hisab/releases/latest">Download the APK</a>
+      </div>
+      <div id="iphone">
+        <h3><svg viewBox="0 0 24 24" fill="#0F2F24" aria-hidden="true"><path d="M16.37 12.6c-.02-2.3 1.88-3.4 1.97-3.46a4.24 4.24 0 0 0-3.34-1.8c-1.42-.15-2.77.83-3.49.83-.72 0-1.83-.81-3-.79a4.45 4.45 0 0 0-3.76 2.28c-1.6 2.78-.41 6.9 1.15 9.16.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.24-.02 2.02-1.12 2.77-2.23a9.9 9.9 0 0 0 1.26-2.58 4 4 0 0 1-2.37-3.69zM14.1 5.86A4.1 4.1 0 0 0 15.07 3a4.17 4.17 0 0 0-2.7 1.4 3.9 3.9 0 0 0-.99 2.83 3.45 3.45 0 0 0 2.72-1.37z"/></svg>iPhone (beta)</h3>
+        <p>Not on the App Store yet. You can install the beta with a computer and your own Apple ID:</p>
+        <ol>
+          <li>Download the IPA file below.</li>
+          <li>Install <a href="https://sideloadly.io">Sideloadly</a> on a Windows PC or Mac and plug in your iPhone.</li>
+          <li>Drag the IPA into Sideloadly, sign in with your Apple ID and press Start.</li>
+          <li>On the iPhone, turn on Developer Mode in Settings, then trust your Apple ID under VPN and Device Management.</li>
+        </ol>
+        <p>With a free Apple ID, reinstall it every 7 days. Your data stays.</p>
+        <a class="btn ghost" id="ipa" href="https://github.com/yogeshpaliyal/Hisab/releases/latest">Download the IPA</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="wrap">
+  <section class="faq" aria-labelledby="faq-h">
+    <h2 id="faq-h">Questions</h2>
+    <div class="list">
+      <details><summary>Is it really free?</summary><p>Yes. Hisab is open source under the MIT license, with no ads, no subscription and no paid tier. If it helps you, you can <a href="https://github.com/sponsors/yogeshpaliyal">sponsor it on GitHub</a>.</p></details>
+      <details><summary>Where is my data stored?</summary><p>On the phones of the people in your group, and nowhere else. Each phone keeps the full account book, encrypted in transit with your group's key.</p></details>
+      <details><summary>What if I lose my phone?</summary><p>Anyone else in the group still has everything. Install Hisab on your new phone, join with the group's invite link, and it syncs back. With Android's Google backup or iCloud, you come back as the same person.</p></details>
+      <details><summary>Can Android and iPhone sync with each other?</summary><p>Yes, over the same Wi-Fi. Bluetooth sync is Android-only for now, and anyone can send a WhatsApp file to anyone.</p></details>
+      <details><summary>Do we all need to be online at the same time?</summary><p>No. Changes hop from phone to phone whenever two of you meet, so the group catches up over the day without everyone being together.</p></details>
+      <details><summary>Why isn't it on the Play Store?</summary><p>Not yet. For now, the APK comes straight from GitHub releases and updates itself inside the app.</p></details>
+    </div>
+  </section>
+</div>
+
+<footer>
+  <div class="wrap">
+    <span>Made by <a href="https://yogeshpaliyal.com">Yogesh Paliyal</a>. MIT licensed.</span>
+    <nav aria-label="Footer">
+      <a href="https://github.com/yogeshpaliyal/Hisab">Source code</a>
+      <a href="https://github.com/yogeshpaliyal/Hisab/releases">All releases</a>
+      <a href="https://github.com/yogeshpaliyal/Hisab/blob/main/PRIVACY.md">Privacy</a>
+      <a href="https://github.com/yogeshpaliyal/Hisab/issues">Report a problem</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+  // Point the download buttons straight at the latest release's files (their names include the version).
+  fetch("https://api.github.com/repos/yogeshpaliyal/Hisab/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+    .then(function (r) { return r.ok ? r.json() : null; })
+    .then(function (rel) {
+      if (!rel || !rel.assets) return;
+      rel.assets.forEach(function (a) {
+        if (/\.apk$/i.test(a.name)) { document.getElementById("apk").href = a.browser_download_url; document.getElementById("apk2").href = a.browser_download_url; }
+        if (/\.ipa$/i.test(a.name)) document.getElementById("ipa").href = a.browser_download_url;
+      });
+      if (rel.tag_name) document.getElementById("version").textContent = "Version " + rel.tag_name.replace(/^v/, "") + ", free and open source.";
+    })
+    .catch(function () {});
+</script>
+</body>
+</html>

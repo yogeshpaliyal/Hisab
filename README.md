@@ -6,7 +6,7 @@
 Add an expense and everyone's phone has it, synced directly over Wi-Fi, Bluetooth or WhatsApp.</p>
 
 <p align="center">
-  <a href="https://github.com/yogeshpaliyal/Hisab/releases/latest"><b>⬇ Download the latest APK</b></a>
+  <a href="https://github.com/yogeshpaliyal/Hisab/releases/latest"><b>⬇ Download the latest APK</b></a> &nbsp;·&nbsp; <a href="https://github.yogeshpaliyal.com/Hisab/"><b>Website</b></a>
 </p>
 
 <p align="center">
