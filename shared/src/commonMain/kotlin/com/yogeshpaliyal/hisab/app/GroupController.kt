@@ -73,6 +73,8 @@ data class GroupUiState(
     val nearbyStatus: String = "Off",
     /** A sync with some phone is in progress right now (for the spinning sync icon). */
     val syncingNow: Boolean = false,
+    /** This phone can sync over Nearby (Bluetooth); false on iPhone for now. */
+    val nearbySupported: Boolean = true,
 )
 
 /**
@@ -141,6 +143,7 @@ class GroupController internal constructor(
             ledger = replica.state(),
             inviteCode = Invites.encode(GroupInvite(groupId = info.groupId, name = info.name, key = info.key)),
             nearbyStatus = if (nearby == null) "Not available on this device yet" else "Off",
+            nearbySupported = nearby != null,
         ),
     )
     val state: StateFlow<GroupUiState> = _state

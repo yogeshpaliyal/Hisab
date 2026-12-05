@@ -1,5 +1,7 @@
 package com.yogeshpaliyal.hisab.ui
 
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
@@ -198,6 +200,16 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
                 onSelect = { scope.launch { pager.animateScrollToPage(it.ordinal) } },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
             )
+            // Why sync can't work right now, with the fix one tap away (the Sync tab has the details).
+            if (tab != GroupTab.Sync) {
+                SyncIssueStrip(
+                    issue = syncIssue(state, radios, nearbyPermission.granted),
+                    radioActions = radioActions,
+                    onAllowNearby = nearbyPermission.request,
+                    onTurnOnSync = { controller.startSync() },
+                    onDetails = { scope.launch { pager.animateScrollToPage(GroupTab.Sync.ordinal) } },
+                )
+            }
             SyncPullBox(syncing = state.syncingNow, onSync = { controller.syncNow() }, modifier = Modifier.fillMaxSize()) {
                 HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
                     when (GroupTab.entries[page]) {
@@ -316,9 +328,6 @@ private fun ExpensesTab(
     val ledger = state.ledger
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
         item { UpdateBanner(updater) }
-        if (state.syncOn && !radios.bluetoothOn && !radios.wifiConnected) {
-            item { RadiosOffBanner(radioActions) }
-        }
         item { BalanceHero(state) }
         ledger.problems.forEach { problem ->
             item {
@@ -838,24 +847,68 @@ private fun roommates(state: GroupUiState): List<Roommate> {
 }
 
 /** Both radios off: nothing can sync until one is back. Sync restarts by itself when it is. */
+/** The most important reason sync can't fully work right now, if any. */
+internal enum class SyncIssue(val title: String, val body: String, val blocking: Boolean) {
+    SyncOff("Sync is off", "Changes stay on this phone until you turn sync on.", true),
+    NothingOn("Sync is paused", "Bluetooth and Wi-Fi are off, so Hisab can't reach anyone's phone.", true),
+    NoWifiOnly("Not on Wi-Fi", "Connect to the same Wi-Fi as the others to sync.", true),
+    NeedsPermission("Allow nearby devices", "Hisab needs this to find the others' phones over Bluetooth.", true),
+    BluetoothOff("Bluetooth is off", "Syncing over Wi-Fi only. Turn on Bluetooth to sync anywhere nearby.", false),
+    NoWifi("Not on Wi-Fi", "Syncing over Bluetooth only, with phones close by.", false),
+}
+
+internal fun syncIssue(state: GroupUiState, radios: Radios, nearbyGranted: Boolean): SyncIssue? {
+    if (!state.syncOn) return SyncIssue.SyncOff
+    val wifi = radios.wifiConnected
+    if (!state.nearbySupported) return if (wifi) null else SyncIssue.NoWifiOnly
+    val nearbyOk = nearbyGranted && !state.nearbyStatus.contains("MISSING_PERMISSION")
+    return when {
+        !radios.bluetoothOn && !wifi -> SyncIssue.NothingOn
+        !nearbyOk && !wifi -> SyncIssue.NeedsPermission
+        !radios.bluetoothOn -> SyncIssue.BluetoothOff
+        !nearbyOk -> SyncIssue.NeedsPermission
+        !wifi -> SyncIssue.NoWifi
+        else -> null
+    }
+}
+
 @Composable
-private fun RadiosOffBanner(actions: RadioActions?) {
-    Surface(
-        color = MaterialTheme.colorScheme.errorContainer,
-        contentColor = MaterialTheme.colorScheme.onErrorContainer,
-        shape = MaterialTheme.shapes.extraLarge,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Sync is paused", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Bluetooth and Wi-Fi are off, so Hisab can't reach your roommates' phones. Turn either on and sync starts again by itself.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            if (actions != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = actions.turnOnBluetooth, shape = MaterialTheme.shapes.large) { Text("Turn on Bluetooth") }
-                    OutlinedButton(onClick = actions.openWifi, shape = MaterialTheme.shapes.large) { Text("Wi-Fi") }
+private fun SyncIssueStrip(
+    issue: SyncIssue?,
+    radioActions: RadioActions?,
+    onAllowNearby: () -> Unit,
+    onTurnOnSync: () -> Unit,
+    onDetails: () -> Unit,
+) {
+    // A warning (sync still partly works) can be hidden for this visit; a blocker can't.
+    var hidden by remember { mutableStateOf<SyncIssue?>(null) }
+    val shown = issue?.takeIf { it != hidden }
+    AnimatedVisibility(visible = shown != null) {
+        val cur = shown ?: return@AnimatedVisibility
+        val blocking = cur.blocking
+        Surface(
+            color = if (blocking) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = if (blocking) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onTertiaryContainer,
+            shape = MaterialTheme.shapes.large,
+            onClick = onDetails,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        ) {
+            Row(Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(cur.title, style = MaterialTheme.typography.titleSmall)
+                    Text(cur.body, style = MaterialTheme.typography.bodySmall)
+                }
+                val fix: Pair<String, () -> Unit>? = when (cur) {
+                    SyncIssue.SyncOff -> "Turn on" to onTurnOnSync
+                    SyncIssue.NothingOn, SyncIssue.BluetoothOff -> radioActions?.let { a -> "Turn on" to a.turnOnBluetooth }
+                    SyncIssue.NoWifiOnly, SyncIssue.NoWifi -> radioActions?.let { a -> "Wi-Fi" to a.openWifi }
+                    SyncIssue.NeedsPermission -> "Allow" to onAllowNearby
+                }
+                fix?.let { (label, action) ->
+                    Button(onClick = action, shape = MaterialTheme.shapes.large) { Text(label) }
+                }
+                if (!blocking) {
+                    IconButton(onClick = { hidden = cur }) { Icon(Icons.Default.Close, "Hide") }
                 }
             }
         }
