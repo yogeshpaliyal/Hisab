@@ -56,10 +56,13 @@ class Replica(
     }
 
     /** Applies events from a peer. Returns how many were new. */
-    fun receive(events: List<Envelope>): Int {
+    fun receive(events: List<Envelope>): Int = receiveAll(events).size
+
+    /** Applies events from a peer. Returns the ones that were new. */
+    fun receiveAll(events: List<Envelope>): List<Envelope> {
         val accepted = store.append(events)
         accepted.forEach { clock.receive(it.hlc) }
-        return accepted.size
+        return accepted
     }
 
     private fun emit(payload: Payload): Envelope {

@@ -91,7 +91,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, onBack: () -> Unit) 
 
     // Sync this group while it's open; afterwards it keeps going in the background where allowed.
     DisposableEffect(controller) {
-        app.syncGroup(controller.info)
+        app.openedGroupScreen(controller.info)
         onDispose { app.leftGroupScreen(controller) }
     }
     PlatformBackHandler(onBack = onBack)
@@ -237,7 +237,8 @@ private fun ExpensesTab(state: GroupUiState, now: Long, onOpen: (Expense) -> Uni
         }
         itemsIndexed(ledger.expenses, key = { _, e -> e.id }) { index, e ->
             val who = if (e.data.paidBy == state.myId) "You" else ledger.nameOf(e.data.paidBy)
-            val edited = if (e.isEdited) " · edited by ${ledger.nameOf(e.lastEditedBy)}" else ""
+            val editor = if (e.lastEditedBy == state.myId) "you" else ledger.nameOf(e.lastEditedBy)
+            val edited = if (e.isEdited) " · edited by $editor ${timeAgo(e.lastEditedAt.wallMillis, now)}" else ""
             GroupedRow(index, ledger.expenses.size, modifier = Modifier.animateItem(), onClick = { onOpen(e) }) {
                 Avatar(e.data.description, e.id, shape = MaterialTheme.shapes.small)
                 TwoLines(e.data.description, "$who paid · ${timeAgo(e.data.spentAtMillis, now)}$edited")

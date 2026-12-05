@@ -126,6 +126,35 @@ class HisabApp(private val deps: PlatformDeps) {
         if (_backgroundSync.value && _device.value != null && _groups.value.isNotEmpty()) deps.background?.start()
     }
 
+    private var inForeground = false
+    private var viewingGroupId: String? = null
+
+    /** The app came to the front or went away (Android: activity start/stop). */
+    fun setForeground(on: Boolean) {
+        inForeground = on
+        if (on) viewingGroupId?.let { id -> _groups.value.firstOrNull { it.groupId == id }?.let { controller(it).markSeen() } }
+    }
+
+    private val _openRequest = MutableStateFlow<String?>(null)
+
+    /** A group to open, e.g. from tapping its notification. The UI opens it and calls [consumeOpenRequest]. */
+    val openRequest: StateFlow<String?> = _openRequest
+
+    fun requestOpen(groupId: String) {
+        _openRequest.value = groupId
+    }
+
+    fun consumeOpenRequest() {
+        _openRequest.value = null
+    }
+
+    /** A group screen is showing [info]: sync it and clear its "what changed" notification. */
+    fun openedGroupScreen(info: GroupInfo) {
+        viewingGroupId = info.groupId
+        syncGroup(info)
+        controller(info).markSeen()
+    }
+
     /** Syncs [info] (one group at a time: phones meet on the group both have open or last opened). */
     fun syncGroup(info: GroupInfo) {
         val c = controller(info)
@@ -146,6 +175,7 @@ class HisabApp(private val deps: PlatformDeps) {
 
     /** The group screen closed: keep syncing in the background if allowed, else stop. */
     fun leftGroupScreen(controller: GroupController) {
+        if (viewingGroupId == controller.info.groupId) viewingGroupId = null
         if (_backgroundSync.value && deps.background != null) return
         controller.stopSync()
         if (syncing === controller) {
@@ -202,6 +232,8 @@ class HisabApp(private val deps: PlatformDeps) {
             cipher = deps.crypto.cipher(info.key),
             discovery = deps.discovery,
             nearby = deps.nearby,
+            notifier = deps.notifier,
+            isShowing = { inForeground && viewingGroupId == info.groupId },
             now = ::now,
         )
     }

@@ -28,14 +28,30 @@ class MainActivity : ComponentActivity() {
         handleShared(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        app.setForeground(true)
+    }
+
+    override fun onStop() {
+        app.setForeground(false)
+        super.onStop()
+    }
+
     /** A sync file or invite shared to Hisab (e.g. from WhatsApp) or opened with it. */
     private fun handleShared(intent: Intent?) {
+        intent?.getStringExtra(EXTRA_OPEN_GROUP)?.let { app.requestOpen(it) }
         val text = when (intent?.action) {
             Intent.ACTION_SEND -> intent.streamUri()?.let(::readText) ?: intent.getStringExtra(Intent.EXTRA_TEXT)
             Intent.ACTION_VIEW -> intent.data?.let(::readText)
             else -> null
         }
         if (!text.isNullOrBlank()) app.offerShared(text)
+    }
+
+    companion object {
+        /** Set by the "what changed" notification: the group to open. */
+        const val EXTRA_OPEN_GROUP = "open_group"
     }
 
     @Suppress("DEPRECATION")

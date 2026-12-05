@@ -50,6 +50,9 @@ class SyncSession(
     var peerDeviceId: String? = null; private set
     var peerName: String? = null; private set
     var receivedCount: Int = 0; private set
+
+    /** The events this session brought in that weren't here before. */
+    val received: MutableList<Envelope> = mutableListOf()
     var sentCount: Int = 0; private set
     var error: String? = null; private set
 
@@ -70,7 +73,9 @@ class SyncSession(
         is SyncMessage.Hello -> onHello(message)
         is SyncMessage.Events -> {
             check(peerDeviceId != null) { "Events before hello" }
-            receivedCount += replica.receive(message.events)
+            val accepted = replica.receiveAll(message.events)
+            received += accepted
+            receivedCount += accepted.size
             if (message.last) gotAll = true
             emptyList()
         }

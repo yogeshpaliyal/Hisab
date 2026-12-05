@@ -1,9 +1,12 @@
 package com.yogeshpaliyal.hisab.app
 
+import com.yogeshpaliyal.hisab.core.Changes
+import com.yogeshpaliyal.hisab.core.Envelope
 import com.yogeshpaliyal.hisab.core.ExpenseData
 import com.yogeshpaliyal.hisab.core.LedgerState
 import com.yogeshpaliyal.hisab.core.Paise
 import com.yogeshpaliyal.hisab.core.Replica
+import com.yogeshpaliyal.hisab.platform.ChangeNotifier
 import com.yogeshpaliyal.hisab.platform.GroupCipher
 import com.yogeshpaliyal.hisab.platform.NearbyListener
 import com.yogeshpaliyal.hisab.platform.NearbyTransport
@@ -87,6 +90,9 @@ class GroupController internal constructor(
     private val cipher: GroupCipher,
     private val discovery: PeerDiscovery,
     private val nearby: NearbyTransport?,
+    private val notifier: ChangeNotifier?,
+    /** True while this group is on screen with the app in front: no notification needed then. */
+    private val isShowing: () -> Boolean,
     private val now: () -> Long,
 ) {
     private val lock = Mutex()
@@ -100,6 +106,9 @@ class GroupController internal constructor(
     private val nearbyLinks = mutableMapOf<String, NearbyLink>() // endpointId -> open link
     private val nearbyDialing = mutableSetOf<String>()
     private val status = mutableMapOf<String, PeerStatus>() // by shortId
+
+    /** Roommates' changes not seen yet, for the notification. */
+    private val unseen = mutableListOf<String>()
 
     private val server = LanSyncServer(scope) { socket -> runWifiSession(socket, shortId = null) }
     private var periodicJob: Job? = null
@@ -283,9 +292,11 @@ class GroupController internal constructor(
     }
 
     private suspend fun runWifiSession(socket: Socket, shortId: String?) {
+        val before = lock.withLock { replica.state() }
         val session = SyncSession(replica, info.groupId, myName = me().name)
         val outcome = runCatching { LanTransport.run(socket, session, cipher, lock) }
         recordResult(session, shortId, Via.Wifi, outcome.exceptionOrNull())
+        announce(session.received, before)
     }
 
     private suspend fun setWifiStatus(text: String) = _state.update { it.copy(wifiStatus = text) }
@@ -354,9 +365,11 @@ class GroupController internal constructor(
         val dialedByMe = nearbyDialing.remove(endpointId)
         val link = NearbyLink(transport, endpointId)
         nearbyLinks[endpointId] = link
+        val before = lock.withLock { replica.state() }
         val session = SyncSession(replica, info.groupId, myName = me().name)
         val outcome = runCatching { SyncRunner.run(link, session, cipher, lock) }
         recordResult(session, shortId, Via.Nearby, outcome.exceptionOrNull())
+        announce(session.received, before)
         if (dialedByMe) {
             delay(1_500) // let the last payload land before hanging up
             transport.disconnect(endpointId)
@@ -382,6 +395,25 @@ class GroupController internal constructor(
         }
 
         override suspend fun receive(): String? = inbox.receiveCatching().getOrNull()
+    }
+
+    // ---- "what changed" notifications ------------------------------------------------------------
+
+    private suspend fun announce(received: List<Envelope>, before: LedgerState) {
+        if (received.isEmpty()) return
+        val after = lock.withLock { replica.state() }
+        val lines = Changes.describe(received, before, after, myId = me().id)
+        if (lines.isEmpty() || isShowing()) return
+        unseen += lines
+        notifier?.show(info.groupId, after.groupName ?: info.name, unseen.toList())
+    }
+
+    /** The group is on screen: the changes are visible, so drop the notification. */
+    fun markSeen() {
+        scope.launch {
+            unseen.clear()
+            notifier?.clear(info.groupId)
+        }
     }
 
     // ---- peer status ---------------------------------------------------------------------------

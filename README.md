@@ -10,6 +10,8 @@ Android and iPhone, built with Kotlin Multiplatform and Compose Multiplatform.
 
 - **Groups** for a flat, a trip or anything shared. Invite roommates with a QR code or invite code.
 - **Expenses** split equally, by exact amounts, by percentage or by shares. All amounts are kept in whole paise, so totals always add up.
+- **History**: an edited expense moves back to the top and shows who changed it and when; open it to see every version (added by, each edit, what changed).
+- **What changed**: after a sync, a notification lists what roommates added, edited or deleted ("Bala edited Dinner: amount ₹900.00 → ₹1,200.00"). Tap it to open the group.
 - **Balances and settle-up**: who owes whom, and the fewest payments that clear everything. Tap *Mark paid* once the money moves.
 - **Offline-first sync**, two ways at once while a group is open:
   - **Wi-Fi**: phones on the same network find each other (mDNS/Bonjour) and sync over TCP. Works between Android and iPhone.

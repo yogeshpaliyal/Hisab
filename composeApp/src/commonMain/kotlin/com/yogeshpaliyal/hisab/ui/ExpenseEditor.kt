@@ -32,7 +32,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.yogeshpaliyal.hisab.core.Changes
 import com.yogeshpaliyal.hisab.core.Expense
 import com.yogeshpaliyal.hisab.core.ExpenseData
 import com.yogeshpaliyal.hisab.core.LedgerState
@@ -201,6 +203,10 @@ fun ExpenseEditor(
 
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
 
+                if (existing != null && existing.history.isNotEmpty()) {
+                    ExpenseHistory(existing, ledger, myId, now)
+                }
+
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
                     if (onDelete != null) {
                         TextButton(onClick = { scope.launch { error = onDelete() ?: run { onDismiss(); null } } }) {
@@ -226,6 +232,39 @@ fun ExpenseEditor(
                         Text("Save", style = MaterialTheme.typography.titleMedium)
                     }
                 }
+            }
+        }
+    }
+}
+
+/** Who added this expense and every edit since, newest first, with what changed. */
+@Composable
+private fun ExpenseHistory(expense: Expense, ledger: LedgerState, myId: String, now: Long) {
+    fun name(id: String) = if (id == myId) "You" else ledger.nameOf(id)
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("History", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
+        expense.history.asReversed().forEachIndexed { index, change ->
+            val before = change.before
+            val what = if (before == null) emptyList() else Changes.diff(before, change.after, ::name)
+            GroupedRowFlat(index, expense.history.size) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "${if (before == null) "Added" else "Edited"} by ${name(change.by)}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        if (before == null) "${Money.format(change.after.amount)} · paid by ${name(change.after.paidBy)}"
+                        else what.joinToString("\n").ifEmpty { "No visible change" },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(
+                    timeAgo(change.at.wallMillis, now),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }

@@ -9,9 +9,19 @@ data class Expense(
     val createdAt: Hlc,
     val lastEditedBy: String,
     val lastEditedAt: Hlc,
+    /** Every version, oldest first: who added it and each edit, with when. */
+    val history: List<ExpenseChange> = emptyList(),
 ) {
     val isEdited: Boolean get() = lastEditedAt != createdAt
 }
+
+/** One step in an expense's history. [before] is null for the version that added it. */
+data class ExpenseChange(
+    val by: String,
+    val at: Hlc,
+    val before: ExpenseData?,
+    val after: ExpenseData,
+)
 
 data class Settlement(
     val id: String,
@@ -28,7 +38,7 @@ data class LedgerState(
     val groupName: String?,
     val currency: String,
     val members: Map<String, Member>,
-    /** Newest first. */
+    /** Most recently added or edited first, so an edit brings an expense back to the top. */
     val expenses: List<Expense>,
     val settlements: List<Settlement>,
     /** Positive = others owe this member; negative = this member owes. Sums to 0. */
@@ -62,10 +72,18 @@ object Ledger {
                 }
                 is Payload.MemberJoined -> members[p.memberId] = Member(p.memberId, p.name)
                 is Payload.ExpenseAdded -> if (p.expenseId !in deleted && p.expenseId !in expenses) {
-                    expenses[p.expenseId] = Expense(p.expenseId, p.expense, e.author, e.hlc, e.author, e.hlc)
+                    expenses[p.expenseId] = Expense(
+                        p.expenseId, p.expense, e.author, e.hlc, e.author, e.hlc,
+                        history = listOf(ExpenseChange(e.author, e.hlc, null, p.expense)),
+                    )
                 }
                 is Payload.ExpenseEdited -> expenses[p.expenseId]?.let { old ->
-                    expenses[p.expenseId] = old.copy(data = p.expense, lastEditedBy = e.author, lastEditedAt = e.hlc)
+                    expenses[p.expenseId] = old.copy(
+                        data = p.expense,
+                        lastEditedBy = e.author,
+                        lastEditedAt = e.hlc,
+                        history = old.history + ExpenseChange(e.author, e.hlc, old.data, p.expense),
+                    )
                 }
                 is Payload.ExpenseDeleted -> {
                     deleted += p.expenseId
@@ -105,9 +123,7 @@ object Ledger {
             groupName = groupName,
             currency = currency,
             members = members,
-            expenses = expenses.values.sortedWith(
-                compareByDescending<Expense> { it.data.spentAtMillis }.thenByDescending { it.createdAt },
-            ),
+            expenses = expenses.values.sortedByDescending { it.lastEditedAt },
             settlements = settlements.reversed(),
             balances = balances,
             totalSpent = totalSpent,

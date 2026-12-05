@@ -1,0 +1,61 @@
+package com.yogeshpaliyal.hisab.core
+
+/**
+ * Plain-language descriptions of changes, for expense history and for the "what changed"
+ * notification after a sync. Amounts and names come from the ledger.
+ */
+object Changes {
+
+    /** What changed between two versions of an expense, e.g. "amount ₹900.00 → ₹1,000.00". Empty if nothing visible. */
+    fun diff(before: ExpenseData, after: ExpenseData, nameOf: (String) -> String): List<String> = buildList {
+        if (before.description != after.description) add("name “${before.description}” → “${after.description}”")
+        if (before.amount != after.amount) add("amount ${Money.format(before.amount)} → ${Money.format(after.amount)}")
+        if (before.paidBy != after.paidBy) add("paid by ${nameOf(before.paidBy)} → ${nameOf(after.paidBy)}")
+        if (before.split != after.split) add("split changed")
+    }
+
+    /**
+     * One line per change in [events] (normally what a sync just brought in), using [before]
+     * for what things looked like and [after] for names. Events by [myId] are skipped: you
+     * already know about your own changes.
+     */
+    fun describe(events: List<Envelope>, before: LedgerState, after: LedgerState, myId: String): List<String> {
+        val addedHere = mutableSetOf<String>()
+        val known = before.expenses.associateBy { it.id }.toMutableMap()
+        val lines = mutableListOf<String>()
+        fun name(id: String) = after.nameOf(id)
+
+        for (e in events.sortedBy { it.hlc }) {
+            val who = name(e.author)
+            val mine = e.author == myId
+            when (val p = e.payload) {
+                is Payload.ExpenseAdded -> {
+                    addedHere += p.expenseId
+                    if (!mine) lines += "$who added ${p.expense.description} · ${Money.format(p.expense.amount)}"
+                }
+                is Payload.ExpenseEdited -> {
+                    val old = known[p.expenseId]?.data
+                    if (!mine && p.expenseId !in addedHere) {
+                        val what = old?.let { diff(it, p.expense, ::name) }.orEmpty()
+                        lines += if (what.isEmpty()) "$who edited ${p.expense.description}"
+                        else "$who edited ${old?.description ?: p.expense.description}: ${what.joinToString(", ")}"
+                    }
+                    known[p.expenseId]?.let { known[p.expenseId] = it.copy(data = p.expense) }
+                }
+                is Payload.ExpenseDeleted -> if (!mine) {
+                    val old = known[p.expenseId]?.data
+                    lines += "$who deleted ${old?.description ?: "an expense"}" + (old?.let { " · ${Money.format(it.amount)}" } ?: "")
+                }
+                is Payload.SettlementRecorded -> if (!mine) {
+                    lines += "${name(p.from)} paid ${name(p.to)} ${Money.format(p.amount)}" +
+                        if (e.author != p.from) " (recorded by $who)" else ""
+                }
+                is Payload.MemberJoined -> if (!mine && p.memberId !in before.members) {
+                    lines += "${p.name} joined"
+                }
+                is Payload.GroupCreated -> Unit
+            }
+        }
+        return lines
+    }
+}

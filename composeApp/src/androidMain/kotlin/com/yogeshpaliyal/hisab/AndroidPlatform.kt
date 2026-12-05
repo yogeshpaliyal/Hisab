@@ -29,6 +29,7 @@ fun androidPlatformDeps(context: Context): PlatformDeps {
         discovery = NsdDiscovery(app),
         nearby = NearbyConnectionsTransport(app),
         background = AndroidBackgroundSync(app),
+        notifier = AndroidChangeNotifier(app),
     )
 }
 

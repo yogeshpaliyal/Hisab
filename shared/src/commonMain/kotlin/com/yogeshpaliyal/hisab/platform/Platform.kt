@@ -84,6 +84,13 @@ interface BackgroundSync {
     fun stop()
 }
 
+/** Shows "what roommates changed" after a sync, one notification per group. */
+interface ChangeNotifier {
+    /** [lines] are all changes not seen yet, oldest first; replaces the group's earlier notification. */
+    fun show(groupId: String, groupName: String, lines: List<String>)
+    fun clear(groupId: String)
+}
+
 class PlatformDeps(
     /** App-private folder where Hisab keeps its files. */
     val dataDir: String,
@@ -94,4 +101,6 @@ class PlatformDeps(
     /** Null where Nearby Connections isn't available (iOS for now). */
     val nearby: NearbyTransport?,
     val background: BackgroundSync?,
+    /** Null where not supported yet (iOS). */
+    val notifier: ChangeNotifier?,
 )

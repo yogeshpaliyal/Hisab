@@ -68,6 +68,11 @@ fun HisabRoot(app: HisabApp) = HisabTheme {
     val groups by app.groups.collectAsState()
     val open = groups.firstOrNull { it.groupId == openGroupId }
     LaunchedEffect(open?.groupId) { open?.let { app.setLastOpened(it.groupId) } }
+    // Tapping a "what changed" notification opens that group.
+    val openRequest by app.openRequest.collectAsState()
+    LaunchedEffect(openRequest) {
+        openRequest?.let { openGroupId = it; app.consumeOpenRequest() }
+    }
     // Sync starts with the app (on the last opened group), not only when a group screen opens.
     LaunchedEffect(device != null) { if (device != null) app.resumeSync() }
 

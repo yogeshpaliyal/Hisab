@@ -133,6 +133,23 @@ fun GroupedRow(
     }
 }
 
+/** A grouped-list row without the side margins, for use inside a padded sheet or card. */
+@Composable
+fun GroupedRowFlat(index: Int, count: Int, content: @Composable RowScope.() -> Unit) {
+    Surface(
+        shape = groupedShape(index, count),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier.fillMaxWidth().padding(vertical = 1.dp),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            content = content,
+        )
+    }
+}
+
 @Composable
 fun SectionTitle(text: String, modifier: Modifier = Modifier) {
     Text(
