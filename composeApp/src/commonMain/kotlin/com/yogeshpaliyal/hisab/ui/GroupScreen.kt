@@ -108,6 +108,12 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
         onDispose { app.leftGroupScreen(controller) }
     }
     PlatformBackHandler(onBack = onBack)
+    // Changes from roommates that arrive while you're looking at the group.
+    LaunchedEffect(controller) {
+        controller.liveChanges.collect { lines ->
+            snackbar.showSnackbar(if (lines.size == 1) lines.single() else "${lines.first()} (+${lines.size - 1} more)")
+        }
+    }
     val nearbyPermission = rememberNearbyPermission(onGranted = { controller.restartNearby() })
 
     val shareUpdates: () -> Unit = {

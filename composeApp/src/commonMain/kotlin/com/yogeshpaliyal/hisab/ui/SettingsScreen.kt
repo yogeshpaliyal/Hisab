@@ -36,6 +36,7 @@ fun SettingsScreen(app: HisabApp, updater: AppUpdater?, onBack: () -> Unit) {
     val uri = LocalUriHandler.current
     val supportsWallpaper = dynamicColorScheme(false) != null
     val appSharing = rememberAppSharing()
+    val notifications = rememberNotificationAccess()
     var renaming by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     PlatformBackHandler(onBack = onBack)
@@ -68,6 +69,20 @@ fun SettingsScreen(app: HisabApp, updater: AppUpdater?, onBack: () -> Unit) {
                             if (wallpaper) "Using your phone's Material You colours." else "Using Hisab's green, with the clearest contrast.",
                         )
                         Switch(checked = wallpaper, onCheckedChange = { app.setWallpaperColors(it) })
+                    }
+                }
+            }
+
+            if (notifications != null) {
+                item { SectionTitle("Notifications") }
+                item {
+                    GroupedRow(0, 1, onClick = notifications.fix) {
+                        TwoLines(
+                            "Changes from roommates",
+                            if (notifications.enabled) "On: you're told when roommates add, edit or delete expenses."
+                            else "Off: tap to turn on, or you won't hear about roommates' changes.",
+                        )
+                        Switch(checked = notifications.enabled, onCheckedChange = { notifications.fix() })
                     }
                 }
             }

@@ -31,7 +31,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -121,6 +123,11 @@ class GroupController internal constructor(
 
     /** Roommates' changes not seen yet, for the notification. */
     private val unseen = mutableListOf<String>()
+
+    private val _liveChanges = MutableSharedFlow<List<String>>(extraBufferCapacity = 16)
+
+    /** Roommates' changes that arrived while this group is on screen (shown as a message). */
+    val liveChanges: SharedFlow<List<String>> = _liveChanges
 
     private val server = LanSyncServer(scope) { socket -> runWifiSession(socket, shortId = null) }
     private var periodicJob: Job? = null
@@ -464,7 +471,11 @@ class GroupController internal constructor(
         if (received.isEmpty()) return
         val after = lock.withLock { replica.state() }
         val lines = Changes.describe(received, before, after, myId = me().id)
-        if (lines.isEmpty() || isShowing()) return
+        if (lines.isEmpty()) return
+        if (isShowing()) {
+            _liveChanges.tryEmit(lines)
+            return
+        }
         unseen += lines
         notifier?.show(info.groupId, after.groupName ?: info.name, unseen.toList())
     }

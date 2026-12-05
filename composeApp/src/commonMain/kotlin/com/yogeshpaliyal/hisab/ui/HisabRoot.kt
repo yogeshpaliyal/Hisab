@@ -73,6 +73,7 @@ fun HisabRoot(app: HisabApp) {
 
 @Composable
 private fun HisabScreens(app: HisabApp) {
+    rememberNotificationAccess() // asks for the notification permission once, if needed
     val updater = rememberAppUpdater()
     LaunchedEffect(updater) { updater?.check(true) }
     val device by app.device.collectAsState()
