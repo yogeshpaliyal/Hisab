@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
@@ -81,6 +82,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, onBack: () -> Unit) 
     var tab by remember { mutableStateOf(GroupTab.Expenses) }
     var editing by remember { mutableStateOf<Expense?>(null) }
     var adding by remember { mutableStateOf(false) }
+    var reporting by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val sharing = rememberFileSharing(onPicked = {})
@@ -111,6 +113,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, onBack: () -> Unit) 
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
                 actions = {
+                    IconButton(onClick = { reporting = true }) { Icon(Icons.Default.DateRange, "Report") }
                     IconButton(onClick = shareUpdates) { Icon(Icons.Default.Share, "Send updates") }
                     IconButton(onClick = { controller.syncNow() }) { Icon(Icons.Default.Refresh, "Sync now") }
                 },
@@ -148,7 +151,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, onBack: () -> Unit) 
             ) { t ->
                 when (t) {
                     GroupTab.Expenses -> ExpensesTab(state, now, onOpen = { editing = it })
-                    GroupTab.Balances -> BalancesTab(state) { from, to, amount ->
+                    GroupTab.Balances -> BalancesTab(state, onReport = { reporting = true }) { from, to, amount ->
                         scope.launch {
                             val error = controller.recordPayment(from, to, amount)
                             snackbar.showSnackbar(error ?: "Payment recorded")
@@ -160,6 +163,9 @@ fun GroupScreen(app: HisabApp, controller: GroupController, onBack: () -> Unit) 
         }
     }
 
+    if (reporting) {
+        ReportSheet(state, nowMillis = app.now(), onDismiss = { reporting = false })
+    }
     if (adding || editing != null) {
         ExpenseEditor(
             ledger = state.ledger,
@@ -249,11 +255,22 @@ private fun ExpensesTab(state: GroupUiState, now: Long, onOpen: (Expense) -> Uni
 }
 
 @Composable
-private fun BalancesTab(state: GroupUiState, onRecordPayment: (String, String, Long) -> Unit) {
+private fun BalancesTab(state: GroupUiState, onReport: () -> Unit, onRecordPayment: (String, String, Long) -> Unit) {
     val ledger = state.ledger
     val suggestions = remember(ledger) { SettleUp.suggest(ledger.balances) }
     val members = ledger.members.values.sortedBy { it.name.lowercase() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
+        item {
+            FilledTonalButton(
+                onClick = onReport,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth().height(56.dp),
+                shape = MaterialTheme.shapes.large,
+            ) {
+                Icon(Icons.Default.DateRange, null)
+                HSpace(8.dp)
+                Text("Report: who spent how much")
+            }
+        }
         item { SectionTitle("Settle up") }
         if (suggestions.isEmpty()) {
             item { EmptyState("🤝", "Everyone is settled", "Nobody owes anybody. Nice.") }
