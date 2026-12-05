@@ -18,3 +18,4 @@ xcuserdata/
 *.jks
 *.keystore
 !keystore/debug.keystore
+__pycache__/
