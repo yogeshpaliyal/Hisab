@@ -19,25 +19,33 @@ import com.google.android.gms.nearby.connection.Strategy
 import com.yogeshpaliyal.hisab.platform.NearbyListener
 import com.yogeshpaliyal.hisab.platform.NearbyTransport
 
-/** Runtime permissions Nearby Connections needs on this Android version. */
+/**
+ * Runtime permissions Nearby Connections needs on this Android version. play-services-nearby
+ * 19.3 also checks location on Android 12+ (it fails with MISSING_PERMISSION_ACCESS_COARSE_LOCATION
+ * otherwise), so location is asked for everywhere. Hisab never reads the location itself.
+ */
 fun nearbyPermissions(): List<String> = when {
     Build.VERSION.SDK_INT >= 33 -> listOf(
         Manifest.permission.BLUETOOTH_ADVERTISE,
         Manifest.permission.BLUETOOTH_CONNECT,
         Manifest.permission.BLUETOOTH_SCAN,
         Manifest.permission.NEARBY_WIFI_DEVICES,
+        Manifest.permission.ACCESS_COARSE_LOCATION,
+        Manifest.permission.ACCESS_FINE_LOCATION,
     )
     Build.VERSION.SDK_INT >= 31 -> listOf(
         Manifest.permission.BLUETOOTH_ADVERTISE,
         Manifest.permission.BLUETOOTH_CONNECT,
         Manifest.permission.BLUETOOTH_SCAN,
+        Manifest.permission.ACCESS_COARSE_LOCATION,
         Manifest.permission.ACCESS_FINE_LOCATION,
     )
-    else -> listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    else -> listOf(Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION)
 }
 
+/** Fine location is asked for but optional: "Approximate" is enough for Nearby. */
 fun hasNearbyPermissions(context: Context): Boolean =
-    nearbyPermissions().all { context.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
+    nearbyPermissions().filter { it != Manifest.permission.ACCESS_FINE_LOCATION }.all { context.checkSelfPermission(it) == android.content.pm.PackageManager.PERMISSION_GRANTED }
 
 /**
  * Google Nearby Connections with the P2P_CLUSTER strategy (any phone can connect to any
@@ -96,7 +104,7 @@ class NearbyConnectionsTransport(context: Context) : NearbyTransport {
         this.listener = listener
         localName = endpointName
         if (!hasNearbyPermissions(appContext)) {
-            listener.onError("Needs the Nearby devices / Bluetooth permission")
+            listener.onError("Needs the Nearby devices and Location permissions (location is never read)")
             return
         }
         client.startAdvertising(

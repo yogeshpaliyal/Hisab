@@ -1,32 +1,45 @@
 package com.yogeshpaliyal.hisab.ui
 
-import androidx.compose.foundation.clickable
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LargeTopAppBar
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -36,64 +49,86 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.yogeshpaliyal.hisab.app.GroupInfo
 import com.yogeshpaliyal.hisab.app.HisabApp
+import com.yogeshpaliyal.hisab.core.Money
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-
-private val Green = Color(0xFF1B7F5A)
-
-@Composable
-fun HisabTheme(content: @Composable () -> Unit) {
-    val colors = if (isSystemInDarkTheme()) darkColorScheme(primary = Color(0xFF7FD8B0))
-    else lightColorScheme(primary = Green)
-    MaterialTheme(colorScheme = colors) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) { content() }
-    }
-}
 
 @Composable
 fun HisabRoot(app: HisabApp) = HisabTheme {
     val device by app.device.collectAsState()
     var openGroupId by remember { mutableStateOf<String?>(null) }
     val groups by app.groups.collectAsState()
-
     val open = groups.firstOrNull { it.groupId == openGroupId }
-    when {
-        device == null -> NameScreen(app.defaultName) { app.setMyName(it) }
-        open != null -> GroupScreen(app, app.controller(open), onBack = { openGroupId = null })
-        else -> GroupListScreen(app, groups, onOpen = { openGroupId = it.groupId })
+
+    val screen = when {
+        device == null -> "name"
+        open != null -> "group:${open.groupId}"
+        else -> "list"
     }
+    AnimatedContent(
+        targetState = screen,
+        transitionSpec = { (fadeIn(Motion.snappy()) + scaleIn(Motion.bouncy(), initialScale = 0.94f)) togetherWith fadeOut(Motion.snappy()) },
+        label = "screen",
+    ) { target ->
+        when {
+            target == "name" -> NameScreen(app.defaultName) { app.setMyName(it) }
+            target.startsWith("group:") -> {
+                val g = groups.firstOrNull { "group:${it.groupId}" == target }
+                if (g != null) GroupScreen(app, app.controller(g), onBack = { openGroupId = null })
+            }
+            else -> GroupListScreen(app, groups, onOpen = { openGroupId = it.groupId })
+        }
+    }
+    IncomingShareHandler(app, onOpenGroup = { openGroupId = it })
 }
 
 @Composable
 private fun NameScreen(suggested: String, onDone: (String) -> Unit) {
     var name by remember { mutableStateOf("") }
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text("Hisab", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            "Share expenses with your roommates. Everything stays on your phones and syncs directly over your Wi-Fi. No account, no server.",
-            style = MaterialTheme.typography.bodyLarge,
+    Box(Modifier.fillMaxSize()) {
+        // Decorative shapes.
+        Box(
+            Modifier.size(260.dp).offset(x = 180.dp, y = (-60).dp).clip(CircleShape)
+                .background(MaterialTheme.colorScheme.primaryContainer),
         )
-        Spacer(Modifier.height(24.dp))
-        OutlinedTextField(
-            value = name,
-            onValueChange = { name = it },
-            label = { Text("Your name") },
-            placeholder = { Text(suggested) },
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
+        Box(
+            Modifier.size(140.dp).offset(x = (-40).dp, y = 160.dp).clip(RoundedCornerShape(44.dp))
+                .background(MaterialTheme.colorScheme.tertiaryContainer),
         )
-        Spacer(Modifier.height(16.dp))
-        Button(
-            onClick = { onDone(name.ifBlank { suggested }) },
-            modifier = Modifier.fillMaxWidth(),
-        ) { Text("Continue") }
+        Column(
+            Modifier.fillMaxSize().safeDrawingPadding().padding(28.dp),
+            verticalArrangement = Arrangement.Bottom,
+        ) {
+            Text("Hisab", style = MaterialTheme.typography.displayLarge, color = MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Split expenses with your roommates. Everything stays on your phones and syncs directly, over Wi-Fi or Bluetooth. No account, no server.",
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Normal),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Spacer(Modifier.height(32.dp))
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                label = { Text("What should roommates call you?") },
+                placeholder = { Text(suggested) },
+                singleLine = true,
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(16.dp))
+            Button(
+                onClick = { onDone(name.ifBlank { suggested }) },
+                modifier = Modifier.fillMaxWidth().height(60.dp),
+                shape = RoundedCornerShape(50),
+            ) { Text("Get started", style = MaterialTheme.typography.titleMedium) }
+        }
     }
 }
 
@@ -102,35 +137,104 @@ private fun NameScreen(suggested: String, onDone: (String) -> Unit) {
 private fun GroupListScreen(app: HisabApp, groups: List<GroupInfo>, onOpen: (GroupInfo) -> Unit) {
     var creating by remember { mutableStateOf(false) }
     var joining by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
+    val me by app.device.collectAsState()
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Hisab") }) }) { padding ->
+    Scaffold(
+        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+        topBar = {
+            LargeTopAppBar(
+                title = { Text(me?.name?.let { "Hi, $it" } ?: "Hisab") },
+                scrollBehavior = scrollBehavior,
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
+            )
+        },
+        floatingActionButton = {
+            ExtendedFloatingActionButton(
+                onClick = { creating = true },
+                icon = { Icon(Icons.Default.Add, null) },
+                text = { Text("New group") },
+                shape = MaterialTheme.shapes.large,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+            )
+        },
+    ) { padding ->
         LazyColumn(
-            Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = padding.calculateTopPadding(), bottom = 120.dp),
         ) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
-                    Button(onClick = { creating = true }, modifier = Modifier.weight(1f)) { Text("New group") }
-                    OutlinedButton(onClick = { joining = true }, modifier = Modifier.weight(1f)) { Text("Join group") }
+                Row(
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    FilledTonalButton(
+                        onClick = { joining = true },
+                        modifier = Modifier.weight(1f).height(56.dp),
+                        shape = MaterialTheme.shapes.large,
+                    ) {
+                        Icon(Icons.Default.Person, null)
+                        HSpace(8.dp)
+                        Text("Join group")
+                    }
+                    OutlinedButton(
+                        onClick = { importing = true },
+                        modifier = Modifier.weight(1f).height(56.dp),
+                        shape = MaterialTheme.shapes.large,
+                    ) { Text("Import file") }
                 }
             }
-            if (groups.isEmpty()) item {
-                Text(
-                    "Make a group for your flat, then let your roommates scan its code from the Sync tab.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.padding(top = 24.dp),
-                )
+            if (groups.isEmpty()) {
+                item {
+                    EmptyState(
+                        emoji = "🏠",
+                        title = "No groups yet",
+                        body = "Make one for your flat, then let roommates join with the code on its Sync tab.",
+                    )
+                }
+            } else {
+                item { SectionTitle("Your groups") }
             }
-            items(groups.sortedBy { it.name.lowercase() }, key = { it.groupId }) { g ->
-                Card(Modifier.fillMaxWidth().clickable { onOpen(g) }) {
-                    Column(Modifier.padding(16.dp)) {
-                        Text(g.name, style = MaterialTheme.typography.titleMedium)
+            val sorted = groups.sortedBy { it.name.lowercase() }
+            itemsIndexed(sorted, key = { _, g -> g.groupId }) { index, g ->
+                val state by app.controller(g).state.collectAsState()
+                val mine = state.ledger.balances[state.myId] ?: 0L
+                GroupedRow(index, sorted.size, onClick = { onOpen(g) }) {
+                    Avatar(g.name, g.groupId, size = 52.dp, shape = MaterialTheme.shapes.medium)
+                    TwoLines(
+                        title = state.ledger.groupName ?: g.name,
+                        subtitle = "${state.ledger.members.size} people · ${state.ledger.expenses.size} expenses",
+                    )
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            when {
+                                mine > 0 -> "you get"
+                                mine < 0 -> "you owe"
+                                else -> "settled"
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (mine != 0L) {
+                            Text(
+                                Money.format(if (mine < 0) -mine else mine),
+                                style = MaterialTheme.typography.titleMedium,
+                                color = if (mine > 0) MoneyColors.positive() else MoneyColors.negative(),
+                            )
+                        }
                     }
                 }
             }
         }
     }
 
+    if (importing) {
+        ImportDialog(app, onDismiss = { importing = false }, onImported = { result ->
+            importing = false
+            app.groups.value.firstOrNull { it.groupId == result.groupId }?.let(onOpen)
+        })
+    }
     if (creating) {
         TextInputDialog(
             title = "New group",
@@ -144,11 +248,11 @@ private fun GroupListScreen(app: HisabApp, groups: List<GroupInfo>, onOpen: (Gro
     if (joining) {
         val scope = rememberCoroutineScope()
         TextInputDialog(
-            title = "Join group",
+            title = "Join a group",
             label = "Invite code",
             placeholder = "hisab:…",
             confirm = "Join",
-            supporting = "Ask a roommate to open the group's Sync tab and copy the code (QR scanning comes next).",
+            supporting = "On a roommate's phone, open the group, go to Sync and tap Copy invite code. Send it to yourself and paste it here.",
             onDismiss = { joining = false },
             onConfirmSuspend = { code ->
                 app.joinGroup(code).fold(
@@ -173,16 +277,17 @@ fun TextInputDialog(
     initial: String = "",
     onConfirm: ((String) -> String?)? = null,
     onConfirmSuspend: (suspend (String) -> String?)? = null,
-    scope: kotlinx.coroutines.CoroutineScope? = null,
+    scope: CoroutineScope? = null,
 ) {
     var text by remember { mutableStateOf(initial) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        shape = MaterialTheme.shapes.extraLarge,
+        title = { Text(title, style = MaterialTheme.typography.headlineSmall) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                supporting?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                supporting?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it; error = null },
@@ -190,12 +295,13 @@ fun TextInputDialog(
                     placeholder = { Text(placeholder) },
                     isError = error != null,
                     supportingText = error?.let { { Text(it) } },
+                    shape = MaterialTheme.shapes.medium,
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            Button(onClick = {
                 if (onConfirm != null) error = onConfirm(text)
                 else if (onConfirmSuspend != null && scope != null) scope.launch { error = onConfirmSuspend(text) }
             }) { Text(confirm) }
@@ -204,9 +310,3 @@ fun TextInputDialog(
     )
 }
 
-@Composable
-fun EmptyHint(text: String) {
-    Column(Modifier.fillMaxWidth().padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}

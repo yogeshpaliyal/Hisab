@@ -17,8 +17,11 @@ import com.yogeshpaliyal.hisab.sync.Invites
 import com.yogeshpaliyal.hisab.sync.LanSyncServer
 import com.yogeshpaliyal.hisab.sync.LanTransport
 import com.yogeshpaliyal.hisab.sync.MessageChannel
+import com.yogeshpaliyal.hisab.sync.SyncBundle
+import com.yogeshpaliyal.hisab.sync.SyncBundles
 import com.yogeshpaliyal.hisab.sync.SyncRunner
 import com.yogeshpaliyal.hisab.sync.SyncSession
+import com.yogeshpaliyal.hisab.sync.Wire
 import io.ktor.network.sockets.Socket
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -33,6 +36,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+
+/** What an import did, for the confirmation message. */
+data class ImportResult(val groupId: String, val groupName: String, val fromName: String, val newChanges: Int)
 
 enum class Via(val label: String) { Wifi("Wi-Fi"), Nearby("Nearby") }
 
@@ -118,6 +124,35 @@ class GroupController internal constructor(
     suspend fun recordPayment(from: String, to: String, amount: Paise): String? =
         change { replica.recordSettlement(from, to, amount) }
     suspend fun announceName(name: String): String? = change { replica.setMyName(name) }
+
+    // ---- share / import (for roommates who aren't nearby) --------------------------------------
+
+    /** The whole group, encrypted with its key, as text to save in a file and share. */
+    suspend fun exportBundle(): String = withContext(dispatcher) {
+        val events = lock.withLock { replica.store.all() }
+        val bundle = SyncBundle(info.groupId, me().id, me().name, now(), events)
+        SyncBundles.encode(info.groupId, cipher.seal(Wire.json.encodeToString(SyncBundle.serializer(), bundle)))
+    }
+
+    /** A file name like "Hisab-Flat-302-Asha.hisab". */
+    fun exportFileName(): String {
+        fun clean(s: String) = s.filter { it.isLetterOrDigit() || it == ' ' || it == '-' }.trim().replace(' ', '-').take(30)
+        return "Hisab-${clean(_state.value.ledger.groupName ?: info.name)}-${clean(me().name)}.hisab"
+    }
+
+    /** Merges a shared bundle's sealed payload. Returns how many changes were new. */
+    internal suspend fun importSealed(sealed: String): Result<ImportResult> = withContext(dispatcher) {
+        val plain = cipher.open(sealed)
+            ?: return@withContext Result.failure(IllegalArgumentException("This file is for this group but couldn't be opened. Was it changed?"))
+        val bundle = runCatching { Wire.json.decodeFromString(SyncBundle.serializer(), plain) }.getOrElse {
+            return@withContext Result.failure(IllegalArgumentException("This file is from a newer version of Hisab"))
+        }
+        if (bundle.groupId != info.groupId) return@withContext Result.failure(IllegalArgumentException("Wrong group"))
+        val added = lock.withLock { replica.receive(bundle.events) }
+        refresh()
+        if (added > 0 && _state.value.syncOn) scope.launch { syncWithAll(onlyIfInitiator = false) }
+        Result.success(ImportResult(info.groupId, _state.value.ledger.groupName ?: info.name, bundle.fromName, added))
+    }
 
     private suspend fun change(block: () -> Unit): String? = withContext(dispatcher) {
         val error = lock.withLock {

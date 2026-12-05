@@ -5,6 +5,7 @@ import com.yogeshpaliyal.hisab.core.randomId
 import com.yogeshpaliyal.hisab.platform.PlatformDeps
 import com.yogeshpaliyal.hisab.storage.FileEventStore
 import com.yogeshpaliyal.hisab.sync.Invites
+import com.yogeshpaliyal.hisab.sync.SyncBundles
 import com.yogeshpaliyal.hisab.sync.Wire
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -85,6 +86,37 @@ class HisabApp(private val deps: PlatformDeps) {
         saveGroup(info)
         controller(info).announceName(me.name)
         return Result.success(info)
+    }
+
+    private val _incoming = MutableStateFlow<String?>(null)
+
+    /** A sync file or invite handed to the app from outside (share sheet, "Open with"), waiting for the UI. */
+    val incoming: StateFlow<String?> = _incoming
+
+    fun offerShared(text: String) {
+        _incoming.value = text
+    }
+
+    fun consumeIncoming() {
+        _incoming.value = null
+    }
+
+    /**
+     * Imports something shared from another phone: a sync file ("hisab-sync1:…") for a group
+     * this phone is in, or an invite code ("hisab:…"), which joins the group.
+     */
+    suspend fun importShared(text: String): Result<ImportResult> {
+        val parsed = SyncBundles.parse(text)
+        if (parsed == null) {
+            if (Invites.decode(text) != null) {
+                return joinGroup(text).map { ImportResult(it.groupId, it.name, "an invite", 0) }
+            }
+            return Result.failure(IllegalArgumentException("That isn't a Hisab file"))
+        }
+        val (groupId, sealed) = parsed
+        val info = _groups.value.firstOrNull { it.groupId == groupId }
+            ?: return Result.failure(IllegalStateException("You're not in this group yet. Join it with the invite code first, then import the file."))
+        return controller(info).importSealed(sealed)
     }
 
     fun controller(info: GroupInfo): GroupController = controllers.getOrPut(info.groupId) {

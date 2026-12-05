@@ -27,7 +27,7 @@ Only one thing: when a group is open, Hisab syncs that group's expenses **direct
 | Permission | Why |
 | --- | --- |
 | Network, Wi-Fi state, multicast (Android) | Find roommates' phones on the Wi-Fi and sync with them. |
-| Nearby devices / Bluetooth (Android) | Find and connect to roommates' phones directly when you're not on the same Wi-Fi (Nearby Connections). On Android 11 and older this permission is called Location; Hisab never reads your location. |
+| Nearby devices / Bluetooth (Android) | Find and connect to roommates' phones directly when you're not on the same Wi-Fi (Nearby Connections). Android also asks for Location, because Google's Nearby library requires it for Bluetooth scanning. Hisab never reads your location. |
 | Local Network (iPhone) | The same, on iOS. iOS asks once. |
 
 Hisab has no analytics, ads or crash reporting.

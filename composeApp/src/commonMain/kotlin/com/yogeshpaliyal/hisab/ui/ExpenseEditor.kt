@@ -6,12 +6,17 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -28,8 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import com.yogeshpaliyal.hisab.core.Expense
 import com.yogeshpaliyal.hisab.core.ExpenseData
 import com.yogeshpaliyal.hisab.core.LedgerState
@@ -44,7 +47,7 @@ private enum class SplitMode(val label: String) { Equal("Equally"), Exact("Exact
  * Add or edit an expense. All four split types from the core are supported; validation
  * messages come straight from [SplitCalculator] so the UI and the sync layer agree.
  */
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun ExpenseEditor(
     ledger: LedgerState,
@@ -104,21 +107,30 @@ fun ExpenseEditor(
         }.toMap().let { Split.Shares(it) }
     }
 
-    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Card(Modifier.fillMaxWidth().padding(16.dp)) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        shape = RoundedCornerShape(topStart = 36.dp, topEnd = 36.dp),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+    ) {
+        run {
             Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 24.dp).padding(bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Text(if (existing == null) "Add expense" else "Edit expense", style = MaterialTheme.typography.titleLarge)
+                Text(if (existing == null) "Add expense" else "Edit expense", style = MaterialTheme.typography.headlineMedium)
                 OutlinedTextField(
                     value = description, onValueChange = { description = it; error = null },
                     label = { Text("What for?") }, placeholder = { Text("Groceries") },
-                    singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    singleLine = true, shape = MaterialTheme.shapes.large, modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = amount, onValueChange = { amount = it; error = null },
-                    label = { Text("Amount (₹)") }, singleLine = true,
+                    label = { Text("Amount") }, singleLine = true,
+                    prefix = { Text("₹ ", style = MaterialTheme.typography.displaySmall) },
+                    placeholder = { Text("0", style = MaterialTheme.typography.displaySmall) },
+                    textStyle = MaterialTheme.typography.displaySmall,
+                    shape = MaterialTheme.shapes.large,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -173,11 +185,18 @@ fun ExpenseEditor(
                 val split = total?.let { buildSplit() }
                 if (total != null && split != null && SplitCalculator.validate(total, split) == null) {
                     val shares = SplitCalculator.owedShares(total, paidBy, split)
-                    Text(
-                        shares.entries.joinToString(" · ") { (id, v) -> "${ledger.nameOf(id)} ${Money.format(v)}" },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                        shape = MaterialTheme.shapes.medium,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            shares.entries.joinToString(" · ") { (id, v) -> "${if (id == myId) "You" else ledger.nameOf(id)} ${Money.format(v)}" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(14.dp),
+                        )
+                    }
                 }
 
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -203,7 +222,9 @@ fun ExpenseEditor(
                             val newData = ExpenseData(description.trim(), parsed, paidBy, s, data?.spentAtMillis ?: now)
                             scope.launch { error = onSave(newData) ?: run { onDismiss(); null } }
                         }
-                    }) { Text("Save") }
+                    }, shape = RoundedCornerShape(50), modifier = Modifier.height(52.dp)) {
+                        Text("Save", style = MaterialTheme.typography.titleMedium)
+                    }
                 }
             }
         }

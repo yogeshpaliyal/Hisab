@@ -1,11 +1,17 @@
 package com.yogeshpaliyal.hisab.ui
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,17 +20,17 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -32,12 +38,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -59,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import com.yogeshpaliyal.hisab.app.GroupController
 import com.yogeshpaliyal.hisab.app.GroupUiState
 import com.yogeshpaliyal.hisab.app.HisabApp
+import com.yogeshpaliyal.hisab.app.ImportResult
 import com.yogeshpaliyal.hisab.core.Expense
 import com.yogeshpaliyal.hisab.core.Money
 import com.yogeshpaliyal.hisab.core.SettleUp
@@ -77,6 +83,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, onBack: () -> Unit) 
     var adding by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val sharing = rememberFileSharing(onPicked = {})
 
     // A clock for "synced 2 min ago" labels.
     var now by remember { mutableLongStateOf(app.now()) }
@@ -90,39 +97,65 @@ fun GroupScreen(app: HisabApp, controller: GroupController, onBack: () -> Unit) 
     PlatformBackHandler(onBack = onBack)
     val nearbyPermission = rememberNearbyPermission(onGranted = { controller.restartNearby() })
 
+    val shareUpdates: () -> Unit = {
+        scope.launch { sharing.share(controller.exportFileName(), controller.exportBundle()) }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(state.ledger.groupName ?: state.info.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                title = {
+                    Text(state.ledger.groupName ?: state.info.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
                 actions = {
+                    IconButton(onClick = shareUpdates) { Icon(Icons.Default.Share, "Send updates") }
                     IconButton(onClick = { controller.syncNow() }) { Icon(Icons.Default.Refresh, "Sync now") }
                 },
+                colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )
         },
         floatingActionButton = {
             if (tab == GroupTab.Expenses) {
-                FloatingActionButton(onClick = { adding = true }) { Icon(Icons.Default.Add, "Add expense") }
+                ExtendedFloatingActionButton(
+                    onClick = { adding = true },
+                    icon = { Icon(Icons.Default.Add, null) },
+                    text = { Text("Add expense") },
+                    shape = MaterialTheme.shapes.large,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                )
             }
         },
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
-            TabRow(selectedTabIndex = tab.ordinal) {
-                GroupTab.entries.forEach { t ->
-                    Tab(selected = tab == t, onClick = { tab = t }, text = { Text(t.label) })
-                }
-            }
-            when (tab) {
-                GroupTab.Expenses -> ExpensesTab(state, now, onOpen = { editing = it })
-                GroupTab.Balances -> BalancesTab(state, now) { from, to, amount ->
-                    scope.launch {
-                        controller.recordPayment(from, to, amount)?.let { snackbar.showSnackbar(it) }
+        Column(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding())) {
+            PillSwitcher(
+                options = GroupTab.entries,
+                selected = tab,
+                label = { it.label },
+                onSelect = { tab = it },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
+            )
+            AnimatedContent(
+                targetState = tab,
+                transitionSpec = {
+                    (fadeIn(Motion.snappy()) + slideInVertically(Motion.bouncy()) { it / 12 }) togetherWith fadeOut(Motion.snappy())
+                },
+                label = "tab",
+            ) { t ->
+                when (t) {
+                    GroupTab.Expenses -> ExpensesTab(state, now, onOpen = { editing = it })
+                    GroupTab.Balances -> BalancesTab(state) { from, to, amount ->
+                        scope.launch {
+                            val error = controller.recordPayment(from, to, amount)
+                            snackbar.showSnackbar(error ?: "Payment recorded")
+                        }
                     }
+                    GroupTab.Sync -> SyncTab(app, state, now, controller, nearbyPermission, onShare = shareUpdates)
                 }
-                GroupTab.Sync -> SyncTab(state, now, controller, nearbyPermission)
             }
         }
     }
@@ -143,53 +176,117 @@ fun GroupScreen(app: HisabApp, controller: GroupController, onBack: () -> Unit) 
     }
 }
 
+/** Big card at the top: where I stand in this group. */
 @Composable
-private fun ExpensesTab(state: GroupUiState, now: Long, onOpen: (Expense) -> Unit) {
-    val ledger = state.ledger
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 96.dp)) {
-        item {
-            Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text("Total spent", style = MaterialTheme.typography.labelLarge)
-                Text(Money.format(ledger.totalSpent), style = MaterialTheme.typography.labelLarge)
+private fun BalanceHero(state: GroupUiState) {
+    val mine = state.ledger.balances[state.myId] ?: 0L
+    val (container, content) = when {
+        mine > 0 -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.onPrimaryContainer
+        mine < 0 -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        else -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+    }
+    Surface(
+        color = container,
+        contentColor = content,
+        shape = MaterialTheme.shapes.extraLarge,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).animateContentSize(Motion.bouncy()),
+    ) {
+        Column(Modifier.padding(24.dp)) {
+            Text(
+                when {
+                    mine > 0 -> "You get back"
+                    mine < 0 -> "You owe"
+                    else -> "You're all settled"
+                },
+                style = MaterialTheme.typography.titleMedium,
+            )
+            if (mine != 0L) {
+                Text(Money.format(if (mine < 0) -mine else mine), style = MaterialTheme.typography.displayMedium)
+            } else {
+                Text("🎉", style = MaterialTheme.typography.displaySmall)
             }
-            ledger.problems.forEach {
-                Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 16.dp))
-            }
-        }
-        if (ledger.expenses.isEmpty()) item { EmptyHint("No expenses yet. Tap + to add one.") }
-        items(ledger.expenses, key = { it.id }) { e ->
-            Row(
-                Modifier.fillMaxWidth().clickable { onOpen(e) }.padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(e.data.description, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val who = if (e.data.paidBy == state.myId) "You" else ledger.nameOf(e.data.paidBy)
-                    val edited = if (e.isEdited) " · edited by ${ledger.nameOf(e.lastEditedBy)}" else ""
-                    Text(
-                        "$who paid · ${timeAgo(e.data.spentAtMillis, now)}$edited",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Text(Money.format(e.data.amount), style = MaterialTheme.typography.titleMedium)
-            }
-            HorizontalDivider()
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "Group spent ${Money.format(state.ledger.totalSpent)} · ${state.ledger.members.size} people",
+                style = MaterialTheme.typography.bodyMedium,
+            )
         }
     }
 }
 
 @Composable
-private fun BalancesTab(state: GroupUiState, now: Long, onRecordPayment: (String, String, Long) -> Unit) {
+private fun ExpensesTab(state: GroupUiState, now: Long, onOpen: (Expense) -> Unit) {
+    val ledger = state.ledger
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
+        item { BalanceHero(state) }
+        ledger.problems.forEach { problem ->
+            item {
+                Text(problem, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(horizontal = 28.dp, vertical = 4.dp))
+            }
+        }
+        if (ledger.expenses.isEmpty()) {
+            item {
+                EmptyState(
+                    emoji = "🧾",
+                    title = "No expenses yet",
+                    body = "Tap Add expense for the first bill. Rent, groceries, Wi-Fi, chai…",
+                )
+            }
+        } else {
+            item { SectionTitle("Expenses") }
+        }
+        itemsIndexed(ledger.expenses, key = { _, e -> e.id }) { index, e ->
+            val who = if (e.data.paidBy == state.myId) "You" else ledger.nameOf(e.data.paidBy)
+            val edited = if (e.isEdited) " · edited by ${ledger.nameOf(e.lastEditedBy)}" else ""
+            GroupedRow(index, ledger.expenses.size, modifier = Modifier.animateItem(), onClick = { onOpen(e) }) {
+                Avatar(e.data.description, e.id, shape = MaterialTheme.shapes.small)
+                TwoLines(e.data.description, "$who paid · ${timeAgo(e.data.spentAtMillis, now)}$edited")
+                Text(Money.format(e.data.amount), style = MaterialTheme.typography.titleMedium)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BalancesTab(state: GroupUiState, onRecordPayment: (String, String, Long) -> Unit) {
     val ledger = state.ledger
     val suggestions = remember(ledger) { SettleUp.suggest(ledger.balances) }
-    LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { Text("Balances", style = MaterialTheme.typography.titleMedium) }
-        items(ledger.members.values.sortedBy { it.name.lowercase() }, key = { it.id }) { m ->
+    val members = ledger.members.values.sortedBy { it.name.lowercase() }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
+        item { SectionTitle("Settle up") }
+        if (suggestions.isEmpty()) {
+            item { EmptyState("🤝", "Everyone is settled", "Nobody owes anybody. Nice.") }
+        }
+        itemsIndexed(suggestions, key = { _, t -> "${t.from}-${t.to}" }) { _, t ->
+            Surface(
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            ) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Avatar(ledger.nameOf(t.from), t.from, size = 40.dp)
+                    Text("  →  ", style = MaterialTheme.typography.titleMedium)
+                    Avatar(ledger.nameOf(t.to), t.to, size = 40.dp)
+                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        Text(
+                            "${ledger.nameOf(t.from)} pays ${ledger.nameOf(t.to)}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(Money.format(t.amount), style = MaterialTheme.typography.titleLarge)
+                    }
+                    FilledTonalButton(onClick = { onRecordPayment(t.from, t.to, t.amount) }) { Text("Paid") }
+                }
+            }
+        }
+        item { SectionTitle("Everyone") }
+        itemsIndexed(members, key = { _, m -> m.id }) { index, m ->
             val bal = ledger.balances[m.id] ?: 0
-            val name = if (m.id == state.myId) "${m.name} (you)" else m.name
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                Text(name)
+            GroupedRow(index, members.size) {
+                Avatar(m.name, m.id)
+                TwoLines(if (m.id == state.myId) "${m.name} (you)" else m.name, null)
                 Text(
                     when {
                         bal > 0 -> "gets ${Money.format(bal)}"
@@ -197,113 +294,168 @@ private fun BalancesTab(state: GroupUiState, now: Long, onRecordPayment: (String
                         else -> "settled"
                     },
                     color = when {
-                        bal > 0 -> Color(0xFF1B7F5A)
-                        bal < 0 -> MaterialTheme.colorScheme.error
+                        bal > 0 -> MoneyColors.positive()
+                        bal < 0 -> MoneyColors.negative()
                         else -> MaterialTheme.colorScheme.onSurfaceVariant
                     },
-                    fontWeight = FontWeight.Medium,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
                 )
-            }
-        }
-        item {
-            Spacer(Modifier.height(16.dp))
-            Text("Settle up", style = MaterialTheme.typography.titleMedium)
-            if (suggestions.isEmpty()) Text("Everyone is settled 🎉", color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        items(suggestions, key = { "${it.from}-${it.to}" }) { t ->
-            Card(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("${ledger.nameOf(t.from)} → ${ledger.nameOf(t.to)}")
-                        Text(Money.format(t.amount), style = MaterialTheme.typography.titleMedium)
-                    }
-                    TextButton(onClick = { onRecordPayment(t.from, t.to, t.amount) }) { Text("Mark paid") }
-                }
             }
         }
         if (ledger.settlements.isNotEmpty()) {
-            item {
-                Spacer(Modifier.height(16.dp))
-                Text("Payments", style = MaterialTheme.typography.titleMedium)
-            }
-            items(ledger.settlements, key = { it.id }) { s ->
-                Text(
-                    "${ledger.nameOf(s.from)} paid ${ledger.nameOf(s.to)} ${Money.format(s.amount)}",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+            item { SectionTitle("Payments") }
+            itemsIndexed(ledger.settlements, key = { _, s -> s.id }) { index, s ->
+                GroupedRow(index, ledger.settlements.size) {
+                    TwoLines("${ledger.nameOf(s.from)} paid ${ledger.nameOf(s.to)}", null)
+                    Text(Money.format(s.amount), style = MaterialTheme.typography.titleSmall)
+                }
             }
         }
     }
 }
 
+private fun toneOf(text: String, on: Boolean): StatusTone = when {
+    !on || text == "Off" || text.startsWith("Not available") -> StatusTone.Off
+    text.contains("fail", ignoreCase = true) || text.contains("Needs", ignoreCase = true) ||
+        text.contains("couldn't", ignoreCase = true) || text.contains("MISSING") -> StatusTone.Problem
+    else -> StatusTone.Working
+}
+
 @Composable
-private fun SyncTab(state: GroupUiState, now: Long, controller: GroupController, nearbyPermission: NearbyPermissionState) {
+private fun SyncTab(
+    app: HisabApp,
+    state: GroupUiState,
+    now: Long,
+    controller: GroupController,
+    nearbyPermission: NearbyPermissionState,
+    onShare: () -> Unit,
+) {
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
-    LazyColumn(
-        Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    var importing by remember { mutableStateOf(false) }
+    var importOutcome by remember { mutableStateOf<Result<ImportResult>?>(null) }
+
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 48.dp)) {
+        // Live sync status
         item {
-            Text("Invite a roommate", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Anyone with this code can see and add expenses in this group. Share it only with roommates.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        item {
-            Box(
-                Modifier.size(220.dp).background(Color.White, RoundedCornerShape(12.dp)).padding(12.dp),
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.extraLarge,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
             ) {
-                Image(rememberQrCodePainter(state.inviteCode), contentDescription = "Invite QR code", Modifier.fillMaxSize())
-            }
-        }
-        item {
-            OutlinedButton(onClick = { clipboard.setText(AnnotatedString(state.inviteCode)); copied = true }) {
-                Text(if (copied) "Copied" else "Copy invite code")
-            }
-        }
-        item { HorizontalDivider() }
-        item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("Sync with roommates", style = MaterialTheme.typography.titleMedium)
-                    Text(
-                        "While this group is open, Hisab finds phones in the group on the same Wi-Fi, or nearby over Bluetooth, and swaps changes. Changes also pass along: if Asha syncs with Bala and Bala later syncs with you, you get Asha's changes.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(checked = state.syncOn, onCheckedChange = { if (it) controller.startSync() else controller.stopSync() })
-            }
-        }
-        item {
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Wi-Fi: ${state.wifiStatus}", style = MaterialTheme.typography.bodySmall)
-                    Text("Nearby: ${state.nearbyStatus}", style = MaterialTheme.typography.bodySmall)
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Sync nearby", style = MaterialTheme.typography.titleLarge)
+                            Text(
+                                "Phones in this group sync while the group is open: on the same Wi-Fi, or over Bluetooth.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = state.syncOn, onCheckedChange = { if (it) controller.startSync() else controller.stopSync() })
+                    }
+                    StatusLine("Wi-Fi", state.wifiStatus, toneOf(state.wifiStatus, state.syncOn))
+                    StatusLine("Nearby (Bluetooth)", state.nearbyStatus, toneOf(state.nearbyStatus, state.syncOn))
                     if (!nearbyPermission.granted) {
-                        TextButton(onClick = nearbyPermission.request) { Text("Allow nearby devices") }
+                        FilledTonalButton(onClick = nearbyPermission.request, shape = MaterialTheme.shapes.large) {
+                            Text("Allow nearby devices")
+                        }
+                    }
+                    Button(
+                        onClick = { controller.syncNow() },
+                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        shape = RoundedCornerShape(50),
+                    ) { Text("Sync now", style = MaterialTheme.typography.titleMedium) }
+                }
+            }
+        }
+
+        // Roommates' phones
+        item { SectionTitle("Phones") }
+        if (state.peers.isEmpty()) {
+            item {
+                Text(
+                    if (state.syncOn) "Looking… Keep Hisab open on your roommates' phones too, with this group showing."
+                    else "Turn on sync to look for phones.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 28.dp),
+                )
+            }
+        }
+        itemsIndexed(state.peers, key = { _, p -> p.shortId }) { index, p ->
+            val via = p.seenVia.joinToString(" + ") { it.label }.ifEmpty { "not seen yet" }
+            val last = p.lastSyncedAtMillis?.let { "synced ${timeAgo(it, now)}" } ?: "not synced yet"
+            GroupedRow(index, state.peers.size) {
+                Avatar(p.name ?: "?", p.shortId)
+                TwoLines(p.name ?: "A phone in this group", "$via · $last\n${p.lastResult}")
+            }
+        }
+
+        // Far away: share over WhatsApp
+        item { SectionTitle("Roommate away?") }
+        item {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                shape = MaterialTheme.shapes.extraLarge,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            ) {
+                Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(
+                        "Send your updates as a small encrypted file on WhatsApp or any app. Tapping it on their phone opens Hisab and merges it in. Only people in this group can open it, and importing it twice does no harm.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = onShare, modifier = Modifier.weight(1f).height(52.dp), shape = MaterialTheme.shapes.large) {
+                            Icon(Icons.Default.Share, null)
+                            HSpace(8.dp)
+                            Text("Send")
+                        }
+                        OutlinedButton(
+                            onClick = { importing = true },
+                            modifier = Modifier.weight(1f).height(52.dp),
+                            shape = MaterialTheme.shapes.large,
+                        ) { Text("Import") }
                     }
                 }
             }
         }
-        item { Button(onClick = { controller.syncNow() }, modifier = Modifier.fillMaxWidth()) { Text("Sync now") } }
-        if (state.peers.isEmpty()) item {
-            EmptyHint(if (state.syncOn) "Looking for roommates' phones… Keep Hisab open on their phones too, with this group showing." else "Sync is off")
-        }
-        items(state.peers, key = { it.shortId }) { p ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    val via = p.seenVia.joinToString(" + ") { it.label }.ifEmpty { "not seen yet" }
-                    Text(p.name ?: "A phone in this group", style = MaterialTheme.typography.bodyLarge)
-                    Text("Seen via $via", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    val last = p.lastSyncedAtMillis?.let { "Last synced ${timeAgo(it, now)}" } ?: "Not synced yet"
-                    Text("$last · ${p.lastResult}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+        // Invite
+        item { SectionTitle("Invite a roommate") }
+        item {
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                shape = MaterialTheme.shapes.extraLarge,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            ) {
+                Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(Modifier.size(200.dp).background(Color.White, MaterialTheme.shapes.large).padding(14.dp)) {
+                        Image(rememberQrCodePainter(state.inviteCode), contentDescription = "Invite QR code", Modifier.fillMaxSize())
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text(
+                        "Anyone with this code can see and add expenses in this group. Share it only with roommates.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    FilledTonalButton(
+                        onClick = { clipboard.setText(AnnotatedString(state.inviteCode)); copied = true },
+                        shape = MaterialTheme.shapes.large,
+                    ) { Text(if (copied) "Copied ✓" else "Copy invite code") }
                 }
             }
         }
+    }
+
+    if (importing) {
+        ImportDialog(app, onDismiss = { importing = false }, onImported = { importing = false; importOutcome = Result.success(it) })
+    }
+    importOutcome?.let { r ->
+        ImportOutcomeDialog(r, onDismiss = { importOutcome = null }, onOpen = { importOutcome = null })
     }
 }

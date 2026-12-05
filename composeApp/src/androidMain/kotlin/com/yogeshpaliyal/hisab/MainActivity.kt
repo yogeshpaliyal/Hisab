@@ -1,5 +1,8 @@
 package com.yogeshpaliyal.hisab
 
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -8,12 +11,39 @@ import com.yogeshpaliyal.hisab.app.HisabApp
 import com.yogeshpaliyal.hisab.ui.HisabRoot
 
 class MainActivity : ComponentActivity() {
+    private lateinit var app: HisabApp
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val app = AppHolder.get(this)
+        app = AppHolder.get(this)
+        if (savedInstanceState == null) handleShared(intent)
         setContent { HisabRoot(app) }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShared(intent)
+    }
+
+    /** A sync file or invite shared to Hisab (e.g. from WhatsApp) or opened with it. */
+    private fun handleShared(intent: Intent?) {
+        val text = when (intent?.action) {
+            Intent.ACTION_SEND -> intent.streamUri()?.let(::readText) ?: intent.getStringExtra(Intent.EXTRA_TEXT)
+            Intent.ACTION_VIEW -> intent.data?.let(::readText)
+            else -> null
+        }
+        if (!text.isNullOrBlank()) app.offerShared(text)
+    }
+
+    @Suppress("DEPRECATION")
+    private fun Intent.streamUri(): Uri? =
+        if (Build.VERSION.SDK_INT >= 33) getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        else getParcelableExtra(Intent.EXTRA_STREAM)
+
+    private fun readText(uri: Uri): String? = runCatching {
+        contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }
+    }.getOrNull()
 }
 
 /** One HisabApp per process, so groups and sync survive rotation. */

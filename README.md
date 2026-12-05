@@ -13,6 +13,7 @@ Android and iPhone, built with Kotlin Multiplatform and Compose Multiplatform.
   - **Wi-Fi**: phones on the same network find each other (mDNS/Bonjour) and sync over TCP. Works between Android and iPhone.
   - **Nearby** (Android): Google Nearby Connections over Bluetooth and Wi-Fi Direct, so phones sync even with no shared Wi-Fi, or on a router that hides devices from each other.
   The Sync tab shows the status of both, and which way each roommate's phone was seen.
+- **Roommate away? Send a file.** *Send* shares the group as a small encrypted `.hisab` file on WhatsApp or any app. Tapping it on the other phone opens Hisab and merges it in (the file has its own MIME type, `application/vnd.yogeshpaliyal.hisab`, so no app chooser). Only group members can open it, and importing the same or an older file again is harmless. On iPhone the update is shared as text and imported by pasting it.
 
 ## How sync works
 
@@ -77,6 +78,7 @@ Release signing needs these repository secrets: `HISAB_KEYSTORE_BASE64`, `HISAB_
 ## Roadmap
 
 - Scan the invite QR with the camera (today: copy and paste the code)
+- Material 3 Expressive components (MaterialExpressiveTheme, ButtonGroup…) once they are stable in Compose Multiplatform; the UI already follows the style with stable APIs
 - Nearby Connections on iOS too (Google ships an iOS SDK), so iPhones can sync without Wi-Fi
 - Keep the group key in the Android Keystore and iOS Keychain
 - UPI "Pay" button on settle-up suggestions
