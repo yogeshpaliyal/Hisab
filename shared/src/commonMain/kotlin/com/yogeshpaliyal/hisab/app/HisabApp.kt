@@ -3,6 +3,8 @@ package com.yogeshpaliyal.hisab.app
 import com.yogeshpaliyal.hisab.core.Replica
 import com.yogeshpaliyal.hisab.core.randomId
 import com.yogeshpaliyal.hisab.platform.PlatformDeps
+import com.yogeshpaliyal.hisab.platform.RadioListener
+import com.yogeshpaliyal.hisab.platform.Radios
 import com.yogeshpaliyal.hisab.storage.FileEventStore
 import com.yogeshpaliyal.hisab.sync.Invites
 import com.yogeshpaliyal.hisab.sync.SyncBundles
@@ -277,5 +279,27 @@ class HisabApp(private val deps: PlatformDeps) {
         val tmp = root / "$name.tmp"
         fs.write(tmp) { writeUtf8(Wire.json.encodeToString(serializer, value)) }
         fs.atomicMove(tmp, root / name)
+    }
+
+    // ---- radios ---------------------------------------------------------------------------------
+
+    private val _radios = MutableStateFlow(deps.radios?.current() ?: Radios.AllOn)
+
+    /** Wi-Fi / Bluetooth state, for the "turn it on" prompts. */
+    val radios: StateFlow<Radios> = _radios
+
+    init {
+        deps.radios?.watch(object : RadioListener {
+            override fun onChanged(radios: Radios) {
+                scope.launch {
+                    val old = _radios.value
+                    _radios.value = radios
+                    val cameBack = (radios.wifiConnected && !old.wifiConnected) ||
+                        (radios.wifiEnabled && !old.wifiEnabled) ||
+                        (radios.bluetoothOn && !old.bluetoothOn)
+                    if (cameBack) syncing?.networkChanged()
+                }
+            }
+        })
     }
 }

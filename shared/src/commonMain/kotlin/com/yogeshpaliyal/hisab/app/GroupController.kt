@@ -241,6 +241,24 @@ class GroupController internal constructor(
         scope.launch { restartNearbyNow() }
     }
 
+    /**
+     * Wi-Fi or Bluetooth came back on (or the Wi-Fi network changed): announce and look again
+     * on both, since mDNS registrations and Nearby discovery don't survive a radio restart.
+     */
+    fun networkChanged() {
+        if (!_state.value.syncOn) return
+        scope.launch {
+            discovery.stopBrowsing()
+            discovery.stopAdvertising()
+            wifiPeers.clear()
+            startWifi()
+            restartNearbyNow()
+            refresh()
+            delay(3_000)
+            syncWithAll(onlyIfInitiator = false)
+        }
+    }
+
     /** The group was opened: if Nearby had failed, try it again (permissions may be granted now). */
     fun retryNearbyIfFailed() {
         if (nearbyFailed) restartNearby()

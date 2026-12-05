@@ -91,6 +91,23 @@ interface ChangeNotifier {
     fun clear(groupId: String)
 }
 
+/** Whether the radios sync needs are on. Unknown platforms report everything on. */
+data class Radios(val wifiEnabled: Boolean, val wifiConnected: Boolean, val bluetoothOn: Boolean) {
+    companion object {
+        val AllOn = Radios(wifiEnabled = true, wifiConnected = true, bluetoothOn = true)
+    }
+}
+
+interface RadioListener {
+    fun onChanged(radios: Radios)
+}
+
+/** Watches Wi-Fi and Bluetooth being turned on and off, so sync can restart by itself. */
+interface RadioMonitor {
+    fun current(): Radios
+    fun watch(listener: RadioListener)
+}
+
 class PlatformDeps(
     /** App-private folder where Hisab keeps its files. */
     val dataDir: String,
@@ -103,4 +120,6 @@ class PlatformDeps(
     val background: BackgroundSync?,
     /** Null where not supported yet (iOS). */
     val notifier: ChangeNotifier?,
+    /** Null where not supported yet (iOS): everything is assumed on. */
+    val radios: RadioMonitor?,
 )

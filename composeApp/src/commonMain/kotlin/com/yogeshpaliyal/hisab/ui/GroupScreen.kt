@@ -73,6 +73,7 @@ import com.yogeshpaliyal.hisab.app.PeerStatus
 import com.yogeshpaliyal.hisab.core.Expense
 import com.yogeshpaliyal.hisab.core.Money
 import com.yogeshpaliyal.hisab.core.SettleUp
+import com.yogeshpaliyal.hisab.platform.Radios
 import io.github.alexzhirkevich.qrose.rememberQrCodePainter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -83,6 +84,8 @@ private enum class GroupTab(val label: String) { Expenses("Expenses"), Balances(
 @Composable
 fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?, onBack: () -> Unit) {
     val state by controller.state.collectAsState()
+    val radios by app.radios.collectAsState()
+    val radioActions = rememberRadioActions()
     var tab by remember { mutableStateOf(GroupTab.Expenses) }
     var editing by remember { mutableStateOf<Expense?>(null) }
     var adding by remember { mutableStateOf(false) }
@@ -178,14 +181,14 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
                 label = "tab",
             ) { t ->
                 when (t) {
-                    GroupTab.Expenses -> ExpensesTab(state, now, updater, onOpen = { editing = it })
+                    GroupTab.Expenses -> ExpensesTab(state, now, updater, radios, radioActions, onOpen = { editing = it })
                     GroupTab.Balances -> BalancesTab(state, onReport = { reporting = true }, onRenameMe = { renaming = true }) { from, to, amount ->
                         scope.launch {
                             val error = controller.recordPayment(from, to, amount)
                             snackbar.showSnackbar(error ?: "Payment recorded")
                         }
                     }
-                    GroupTab.Sync -> SyncTab(app, state, now, controller, nearbyPermission, onShare = shareUpdates)
+                    GroupTab.Sync -> SyncTab(app, state, now, controller, nearbyPermission, radios, radioActions, onShare = shareUpdates)
                 }
             }
         }
@@ -252,10 +255,20 @@ private fun BalanceHero(state: GroupUiState) {
 }
 
 @Composable
-private fun ExpensesTab(state: GroupUiState, now: Long, updater: AppUpdater?, onOpen: (Expense) -> Unit) {
+private fun ExpensesTab(
+    state: GroupUiState,
+    now: Long,
+    updater: AppUpdater?,
+    radios: Radios,
+    radioActions: RadioActions?,
+    onOpen: (Expense) -> Unit,
+) {
     val ledger = state.ledger
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
         item { UpdateBanner(updater) }
+        if (state.syncOn && !radios.bluetoothOn && !radios.wifiConnected) {
+            item { RadiosOffBanner(radioActions) }
+        }
         item { BalanceHero(state) }
         ledger.problems.forEach { problem ->
             item {
@@ -385,6 +398,8 @@ private fun SyncTab(
     now: Long,
     controller: GroupController,
     nearbyPermission: NearbyPermissionState,
+    radios: Radios,
+    radioActions: RadioActions?,
     onShare: () -> Unit,
 ) {
     val clipboard = LocalClipboardManager.current
@@ -427,8 +442,23 @@ private fun SyncTab(
                             Switch(checked = background, onCheckedChange = { app.setBackgroundSync(it) })
                         }
                     }
-                    StatusLine("Wi-Fi", state.wifiStatus, toneOf(state.wifiStatus, state.syncOn))
-                    StatusLine("Nearby (Bluetooth)", state.nearbyStatus, toneOf(state.nearbyStatus, state.syncOn))
+                    if (state.syncOn && !radios.wifiConnected) {
+                        StatusLine(
+                            "Wi-Fi",
+                            if (!radios.wifiEnabled) "Wi-Fi is off. Turn it on to sync with phones at home."
+                            else "Not connected to a Wi-Fi network.",
+                            StatusTone.Problem,
+                        )
+                        radioActions?.let { FilledTonalButton(onClick = it.openWifi, shape = MaterialTheme.shapes.large) { Text("Wi-Fi settings") } }
+                    } else {
+                        StatusLine("Wi-Fi", state.wifiStatus, toneOf(state.wifiStatus, state.syncOn))
+                    }
+                    if (state.syncOn && !radios.bluetoothOn) {
+                        StatusLine("Nearby (Bluetooth)", "Bluetooth is off. Turn it on to sync with phones nearby.", StatusTone.Problem)
+                        radioActions?.let { FilledTonalButton(onClick = it.turnOnBluetooth, shape = MaterialTheme.shapes.large) { Text("Turn on Bluetooth") } }
+                    } else {
+                        StatusLine("Nearby (Bluetooth)", state.nearbyStatus, toneOf(state.nearbyStatus, state.syncOn))
+                    }
                     if (!nearbyPermission.granted || state.nearbyStatus.contains("MISSING_PERMISSION")) {
                         FilledTonalButton(onClick = nearbyPermission.request, shape = MaterialTheme.shapes.large) {
                             Text("Allow nearby devices and location")
@@ -565,4 +595,29 @@ private fun roommates(state: GroupUiState): List<Roommate> {
     return (known + strangers).sortedWith(
         compareByDescending<Roommate> { it.peer?.nearbyNow == true }.thenBy { it.name.lowercase() },
     )
+}
+
+/** Both radios off: nothing can sync until one is back. Sync restarts by itself when it is. */
+@Composable
+private fun RadiosOffBanner(actions: RadioActions?) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        shape = MaterialTheme.shapes.extraLarge,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Sync is paused", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "Bluetooth and Wi-Fi are off, so Hisab can't reach your roommates' phones. Turn either on and sync starts again by itself.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            if (actions != null) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = actions.turnOnBluetooth, shape = MaterialTheme.shapes.large) { Text("Turn on Bluetooth") }
+                    OutlinedButton(onClick = actions.openWifi, shape = MaterialTheme.shapes.large) { Text("Wi-Fi") }
+                }
+            }
+        }
+    }
 }

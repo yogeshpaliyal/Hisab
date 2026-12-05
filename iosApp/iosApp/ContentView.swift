@@ -16,7 +16,8 @@ struct ComposeView: UIViewControllerRepresentable {
             nearby: nil,
             // iOS doesn't let apps keep connections open in the background: sync runs while Hisab is open.
             background: nil,
-            notifier: nil
+            notifier: nil,
+            radios: nil
         )
         return MainViewControllerKt.MainViewController(deps: deps)
     }

@@ -30,6 +30,7 @@ fun androidPlatformDeps(context: Context): PlatformDeps {
         nearby = NearbyConnectionsTransport(app),
         background = AndroidBackgroundSync(app),
         notifier = AndroidChangeNotifier(app),
+        radios = AndroidRadios(app),
     )
 }
 
