@@ -8,7 +8,7 @@
 <meta name="description" content="You've been invited to split expenses on Hisab. No account, no server.">
 <meta property="og:title" content="Join my group on Hisab">
 <meta property="og:description" content="Split expenses together. Phones sync directly, no account, no server.">
-<meta property="og:image" content="https://yogeshpaliyal.github.io/Hisab/social-card.jpg">
+<meta property="og:image" content="https://github.yogeshpaliyal.com/Hisab/social-card.jpg">
 <meta name="theme-color" content="#0C2219">
 <link rel="icon" href="../mark.svg">
 <style>
@@ -61,7 +61,7 @@
 <script>
 (function () {
   var code = decodeURIComponent((location.hash || "").slice(1)).trim();
-  if (code.length < 40) { document.getElementById("bad").hidden = false; return; }
+  if (code.length < 20) { document.getElementById("bad").hidden = false; return; }
   document.getElementById("ok").hidden = false;
 
   // Show the group name: compact invites are base64url of [2][16-byte id][32-byte key][name].
@@ -72,7 +72,8 @@
     var bytes = new Uint8Array(bin.length);
     for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     var name = null;
-    if (bytes[0] === 2 && bytes.length > 49) name = new TextDecoder().decode(bytes.slice(49));
+    if (bytes[0] === 3 && bytes.length > 17) name = new TextDecoder().decode(bytes.slice(17));
+    else if (bytes[0] === 2 && bytes.length > 49) name = new TextDecoder().decode(bytes.slice(49));
     else { var j = JSON.parse(new TextDecoder().decode(bytes)); name = j && j.name; }
     if (name) document.getElementById("name").textContent = "“" + name + "”";
   } catch (e) {}

@@ -79,7 +79,10 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:host="yogeshpaliyal.github.io" android:pathPrefix="/Hisab/join" />
+                <data android:scheme="https" />
+                <data android:host="github.yogeshpaliyal.com" />
+                <data android:host="yogeshpaliyal.github.io" />
+                <data android:pathPrefix="/Hisab/j" />
             </intent-filter>
             <!-- Shared to Hisab from another app (long-press > Share > Hisab), or pasted text. -->
             <intent-filter>

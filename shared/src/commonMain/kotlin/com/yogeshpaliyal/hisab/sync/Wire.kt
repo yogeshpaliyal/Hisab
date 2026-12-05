@@ -3,6 +3,7 @@ package com.yogeshpaliyal.hisab.sync
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.uuid.Uuid
+import com.yogeshpaliyal.hisab.core.Sha256
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -21,19 +22,36 @@ data class GroupInvite(
     val groupId: String,
     val name: String,
     val key: String,
+    /** For groups made since short links: 16 random bytes (base64url) that the id and key come from. */
+    val secret: String? = null,
 )
 
 @OptIn(ExperimentalEncodingApi::class)
 object Invites {
     private const val PREFIX = "hisab:"
 
-    /** Invite links open this page (docs/join/), which hands the code to the app. */
-    const val LINK_BASE = "https://yogeshpaliyal.github.io/Hisab/join#"
+    /** Invite links open this page (docs/j/, GitHub Pages), which hands the code to the app. */
+    const val LINK_BASE = "https://github.yogeshpaliyal.com/Hisab/j#"
 
     /** In-app deep link the join page opens: hisab://join/<code>. */
     const val APP_LINK_PREFIX = "hisab://join/"
 
     private const val COMPACT_V2: Byte = 2
+    private const val SECRET_V3: Byte = 3
+    private val b64url = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
+
+    /** A new group's id and key, both derived from one short random secret, so its link stays short. */
+    fun fromSecret(secret: ByteArray, name: String): GroupInvite {
+        require(secret.size == 16)
+        val id = Sha256.hash("hisab-group-id:".encodeToByteArray() + secret).copyOf(16)
+        val key = Sha256.hash("hisab-group-key:".encodeToByteArray() + secret)
+        return GroupInvite(
+            groupId = Uuid.fromByteArray(id).toString(),
+            name = name,
+            key = Base64.Default.encode(key),
+            secret = b64url.encode(secret),
+        )
+    }
 
     /** The long, original text form ("hisab:" + base64 JSON). Still accepted everywhere. */
     fun encode(invite: GroupInvite): String =
@@ -46,6 +64,14 @@ object Invites {
     fun link(invite: GroupInvite): String = LINK_BASE + (compact(invite) ?: encode(invite).removePrefix(PREFIX))
 
     private fun compact(invite: GroupInvite): String? = runCatching {
+        // Short form: [3][secret, 16 bytes][name]. Only if the secret really gives this id and key.
+        invite.secret?.let { s ->
+            val secret = b64url.decode(s)
+            val derived = fromSecret(secret, invite.name)
+            if (derived.groupId == invite.groupId && derived.key == invite.key) {
+                return b64url.encode(byteArrayOf(SECRET_V3) + secret + invite.name.encodeToByteArray())
+            }
+        }
         val id = Uuid.parse(invite.groupId).toByteArray()
         val key = Base64.Default.decode(invite.key)
         if (key.size != 32) return null
@@ -58,7 +84,7 @@ object Invites {
         val t = text.trim()
         val body = when {
             t.startsWith(APP_LINK_PREFIX) -> t.removePrefix(APP_LINK_PREFIX)
-            t.contains("/join#") -> t.substringAfter("/join#")
+            t.startsWith("http") && t.contains("#") -> t.substringAfter("#")
             else -> t.removePrefix(PREFIX)
         }.trim().trimEnd('/')
         return (fromCompact(body) ?: fromJson(body))?.takeIf { it.groupId.isNotBlank() && it.key.isNotBlank() }
@@ -66,6 +92,9 @@ object Invites {
 
     private fun fromCompact(body: String): GroupInvite? = runCatching {
         val bytes = Base64.UrlSafe.withPadding(Base64.PaddingOption.PRESENT_OPTIONAL).decode(body)
+        if (bytes.size >= 17 && bytes[0] == SECRET_V3) {
+            return fromSecret(bytes.copyOfRange(1, 17), bytes.copyOfRange(17, bytes.size).decodeToString())
+        }
         if (bytes.size < 49 || bytes[0] != COMPACT_V2) return null
         GroupInvite(
             groupId = Uuid.fromByteArray(bytes.copyOfRange(1, 17)).toString(),

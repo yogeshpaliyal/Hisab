@@ -1,5 +1,6 @@
 package com.yogeshpaliyal.hisab.app
 
+import kotlin.io.encoding.Base64
 import com.yogeshpaliyal.hisab.core.Replica
 import com.yogeshpaliyal.hisab.core.randomId
 import com.yogeshpaliyal.hisab.platform.PlatformDeps
@@ -35,6 +36,8 @@ data class GroupInfo(
     /** Group key, base64. Anyone with it can read and add to the group: share only by QR/code. */
     val key: String,
     val joinedAtMillis: Long,
+    /** Set for groups made since short invite links: the secret the id and key come from (makes the short link). */
+    val secret: String? = null,
 )
 
 /**
@@ -102,7 +105,10 @@ class HisabApp(private val deps: PlatformDeps) {
 
     fun createGroup(name: String): GroupInfo {
         val me = requireNotNull(_device.value) { "Set your name first" }
-        val info = GroupInfo(randomId(), name.trim().ifEmpty { "Our flat" }, deps.crypto.generateKey(), now())
+        // Id and key both come from 16 random bytes, so the invite link stays short.
+        val secret = Base64.Default.decode(deps.crypto.generateKey()).copyOf(16)
+        val invite = Invites.fromSecret(secret, name.trim().ifEmpty { "Our flat" })
+        val info = GroupInfo(invite.groupId, invite.name, invite.key, now(), secret = invite.secret)
         saveGroup(info)
         val store = FileEventStore.open(eventsFile(info.groupId), fs)
         Replica(installId, store, ::now, memberId = me.id).createGroup(info.groupId, info.name, me.name)
@@ -115,7 +121,7 @@ class HisabApp(private val deps: PlatformDeps) {
         val me = _device.value ?: return Result.failure(IllegalStateException("Set your name first"))
         val invite = Invites.decode(code) ?: return Result.failure(IllegalArgumentException("That doesn't look like a Hisab invite"))
         _groups.value.firstOrNull { it.groupId == invite.groupId }?.let { return Result.success(it) }
-        val info = GroupInfo(invite.groupId, invite.name, invite.key, now())
+        val info = GroupInfo(invite.groupId, invite.name, invite.key, now(), secret = invite.secret)
         saveGroup(info)
         controller(info).announceName(me.name)
         ensureBackgroundSync()

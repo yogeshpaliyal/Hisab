@@ -1,5 +1,6 @@
 package com.yogeshpaliyal.hisab
 
+import com.yogeshpaliyal.hisab.core.Sha256
 import com.yogeshpaliyal.hisab.sync.GroupInvite
 import com.yogeshpaliyal.hisab.sync.Invites
 import kotlin.io.encoding.Base64
@@ -36,6 +37,30 @@ class InviteTest {
     @Test fun nonUuidGroupFallsBackToLongForm() {
         val odd = invite.copy(groupId = "not-a-uuid")
         assertEquals(odd, Invites.decode(Invites.link(odd)))
+    }
+
+    @Test fun sha256MatchesKnownVectors() {
+        fun hex(b: ByteArray) = b.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
+        assertEquals("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", hex(Sha256.hash("abc".encodeToByteArray())))
+        assertEquals("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", hex(Sha256.hash(ByteArray(0))))
+        assertEquals(
+            "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1",
+            hex(Sha256.hash("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq".encodeToByteArray())),
+        )
+    }
+
+    @Test fun newGroupLinkIsShort() {
+        val fresh = Invites.fromSecret(ByteArray(16) { (it * 13 + 5).toByte() }, "Flat 302")
+        val link = Invites.link(fresh)
+        assertTrue(link.length <= 80, "short link: ${link.length} $link")
+        assertEquals(fresh, Invites.decode(link))
+        // Same secret, same group: everyone who joins derives the same id and key.
+        assertEquals(fresh.groupId, Invites.fromSecret(ByteArray(16) { (it * 13 + 5).toByte() }, "x").groupId)
+    }
+
+    @Test fun oldGithubIoLinkStillWorks() {
+        val code = Invites.link(invite).substringAfter("#")
+        assertEquals(invite, Invites.decode("https://yogeshpaliyal.github.io/Hisab/join#$code"))
     }
 
     @Test fun garbageIsRejected() {

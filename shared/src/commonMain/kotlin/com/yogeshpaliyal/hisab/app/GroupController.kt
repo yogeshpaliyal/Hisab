@@ -144,7 +144,7 @@ class GroupController internal constructor(
             myId = me().id,
             ledger = replica.state(),
             inviteCode = Invites.encode(GroupInvite(groupId = info.groupId, name = info.name, key = info.key)),
-            inviteLink = Invites.link(GroupInvite(groupId = info.groupId, name = info.name, key = info.key)),
+            inviteLink = Invites.link(GroupInvite(groupId = info.groupId, name = info.name, key = info.key, secret = info.secret)),
             nearbyStatus = if (nearby == null) "Not available on this device yet" else "Off",
             nearbySupported = nearby != null,
         ),
