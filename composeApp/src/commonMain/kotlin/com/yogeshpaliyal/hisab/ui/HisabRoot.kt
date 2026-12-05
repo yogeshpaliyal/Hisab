@@ -172,6 +172,13 @@ private fun GroupListScreen(
             LargeTopAppBar(
                 title = { Text(me?.name?.let { "Hi, $it" } ?: "Hisab") },
                 actions = {
+                    // The group that's syncing (the last one opened): spins while a sync runs.
+                    val syncingGroup by app.syncingGroup.collectAsState()
+                    syncingGroup?.let { g ->
+                        val controller = app.controller(g)
+                        val gs by controller.state.collectAsState()
+                        SyncButton(syncing = gs.syncingNow, onClick = { controller.syncNow() })
+                    }
                     IconButton(onClick = onSettings) { Icon(Icons.Default.Settings, "Settings") }
                 },
                 scrollBehavior = scrollBehavior,

@@ -9,6 +9,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -92,7 +94,9 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
     val state by controller.state.collectAsState()
     val radios by app.radios.collectAsState()
     val radioActions = rememberRadioActions()
-    var tab by remember { mutableStateOf(GroupTab.Expenses) }
+    // Tabs are pages: swipe left/right, or tap the pill switcher.
+    val pager = rememberPagerState(pageCount = { GroupTab.entries.size })
+    val tab = GroupTab.entries[pager.targetPage]
     var editing by remember { mutableStateOf<Expense?>(null) }
     var adding by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
@@ -135,7 +139,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
                 },
                 actions = {
                     IconButton(onClick = shareUpdates) { Icon(Icons.Default.Share, "Send updates") }
-                    IconButton(onClick = { controller.syncNow() }) { Icon(Icons.Default.Refresh, "Sync now") }
+                    SyncButton(syncing = state.syncingNow, onClick = { controller.syncNow() })
                     Box {
                         IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "More") }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -150,7 +154,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
                             if (updater != null) {
                                 DropdownMenuItem(
                                     text = { Text("Check for updates") },
-                                    onClick = { menuOpen = false; updater.check(false); tab = GroupTab.Expenses },
+                                    onClick = { menuOpen = false; updater.check(false); scope.launch { pager.animateScrollToPage(GroupTab.Expenses.ordinal) } },
                                 )
                             }
                             DropdownMenuItem(
@@ -186,17 +190,11 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
                 options = GroupTab.entries,
                 selected = tab,
                 label = { it.label },
-                onSelect = { tab = it },
+                onSelect = { scope.launch { pager.animateScrollToPage(it.ordinal) } },
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
             )
-            AnimatedContent(
-                targetState = tab,
-                transitionSpec = {
-                    (fadeIn(Motion.snappy()) + slideInVertically(Motion.bouncy()) { it / 12 }) togetherWith fadeOut(Motion.snappy())
-                },
-                label = "tab",
-            ) { t ->
-                when (t) {
+            HorizontalPager(state = pager, modifier = Modifier.fillMaxSize(), beyondViewportPageCount = 1) { page ->
+                when (GroupTab.entries[page]) {
                     GroupTab.Expenses -> ExpensesTab(state, now, updater, radios, radioActions, onOpen = { editing = it })
                     GroupTab.Balances -> BalancesTab(
                         state,
