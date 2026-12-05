@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 and older: same as data_extraction_rules.xml. requireFlags keeps the data out
+     of any backup that isn't end-to-end encrypted (needs a screen lock). -->
+<full-backup-content>
+    <include domain="file" path="hisab/" requireFlags="clientSideEncryption" />
+    <exclude domain="file" path="hisab/install.json" />
+</full-backup-content>

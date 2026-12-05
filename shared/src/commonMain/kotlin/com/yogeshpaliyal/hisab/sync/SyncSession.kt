@@ -18,6 +18,8 @@ sealed interface SyncMessage {
         val deviceId: String,
         val displayName: String,
         val have: Map<String, Long>,
+        /** The person behind this install (differs from [deviceId] after a restore). */
+        val memberId: String? = null,
     ) : SyncMessage
 
     /** A batch of events the peer was missing. [last] marks the final batch. */
@@ -48,6 +50,9 @@ class SyncSession(
     private val batchSize: Int = 200,
 ) {
     var peerDeviceId: String? = null; private set
+
+    /** The peer's member id (who they are in the group). */
+    var peerMemberId: String? = null; private set
     var peerName: String? = null; private set
     var receivedCount: Int = 0; private set
 
@@ -67,6 +72,7 @@ class SyncSession(
         deviceId = replica.deviceId,
         displayName = myName,
         have = replica.store.versionVector(),
+        memberId = replica.memberId,
     )
 
     fun onMessage(message: SyncMessage): List<SyncMessage> = when (message) {
@@ -97,6 +103,7 @@ class SyncSession(
             return listOf(SyncMessage.Reject(reason))
         }
         peerDeviceId = hello.deviceId
+        peerMemberId = hello.memberId ?: hello.deviceId
         peerName = hello.displayName
 
         val missing = replica.store.missingFrom(hello.have)

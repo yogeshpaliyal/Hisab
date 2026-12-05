@@ -12,7 +12,9 @@ In the app's private storage:
 - the groups you're in, with each group's key
 - each group's expenses, payments and member names
 
-All of it is deleted when you uninstall the app or clear its storage. Android cloud backup is turned off for Hisab, so the group key never leaves your phone that way.
+All of it is deleted when you uninstall the app or clear its storage.
+
+**Google backup (Android):** Hisab's data is included in Android's backup to your Google account only when that backup is end-to-end encrypted with your screen lock (Android 9 and newer, with a PIN, pattern or password set). Google can't read it, and it lets you restore Hisab on a new phone as the same person. Without that encryption, Hisab's data is left out of the backup. You can turn backup off in your phone's settings.
 
 ## What leaves your phone
 

@@ -13,10 +13,13 @@ fun randomId(): String = Uuid.random().toString()
  * Not thread-safe: callers serialize access (see GroupController's mutex).
  */
 class Replica(
+    /** This install's id: the author of the events it writes. */
     val deviceId: String,
     val store: EventStore,
     now: () -> Long,
     private val newId: () -> String = ::randomId,
+    /** The person using it: who expenses are paid by and split with. Same as [deviceId] unless restored. */
+    val memberId: String = deviceId,
 ) {
     private val clock = HlcClock(deviceId, now, store.all().maxOfOrNull { it.hlc })
 
@@ -24,11 +27,11 @@ class Replica(
 
     fun createGroup(groupId: String, name: String, myName: String) {
         emit(Payload.GroupCreated(groupId, name))
-        emit(Payload.MemberJoined(deviceId, myName))
+        emit(Payload.MemberJoined(memberId, myName))
     }
 
     fun setMyName(name: String) {
-        emit(Payload.MemberJoined(deviceId, name))
+        emit(Payload.MemberJoined(memberId, name))
     }
 
     fun addExpense(data: ExpenseData): String {
@@ -67,7 +70,7 @@ class Replica(
 
     private fun emit(payload: Payload): Envelope {
         val seq = (store.versionVector()[deviceId] ?: 0L) + 1
-        val envelope = Envelope(newId(), deviceId, seq, clock.tick(), payload)
+        val envelope = Envelope(newId(), deviceId, seq, clock.tick(), payload, member = memberId.takeIf { it != deviceId })
         check(store.append(listOf(envelope)).size == 1) { "Local event rejected" }
         return envelope
     }

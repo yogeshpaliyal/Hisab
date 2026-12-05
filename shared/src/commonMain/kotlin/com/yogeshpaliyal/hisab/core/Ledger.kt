@@ -73,16 +73,16 @@ object Ledger {
                 is Payload.MemberJoined -> members[p.memberId] = Member(p.memberId, p.name)
                 is Payload.ExpenseAdded -> if (p.expenseId !in deleted && p.expenseId !in expenses) {
                     expenses[p.expenseId] = Expense(
-                        p.expenseId, p.expense, e.author, e.hlc, e.author, e.hlc,
-                        history = listOf(ExpenseChange(e.author, e.hlc, null, p.expense)),
+                        p.expenseId, p.expense, e.by, e.hlc, e.by, e.hlc,
+                        history = listOf(ExpenseChange(e.by, e.hlc, null, p.expense)),
                     )
                 }
                 is Payload.ExpenseEdited -> expenses[p.expenseId]?.let { old ->
                     expenses[p.expenseId] = old.copy(
                         data = p.expense,
-                        lastEditedBy = e.author,
+                        lastEditedBy = e.by,
                         lastEditedAt = e.hlc,
-                        history = old.history + ExpenseChange(e.author, e.hlc, old.data, p.expense),
+                        history = old.history + ExpenseChange(e.by, e.hlc, old.data, p.expense),
                     )
                 }
                 is Payload.ExpenseDeleted -> {
@@ -90,7 +90,7 @@ object Ledger {
                     expenses.remove(p.expenseId)
                 }
                 is Payload.SettlementRecorded -> settlements +=
-                    Settlement(p.settlementId, p.from, p.to, p.amount, p.note, e.author, e.hlc)
+                    Settlement(p.settlementId, p.from, p.to, p.amount, p.note, e.by, e.hlc)
             }
         }
 

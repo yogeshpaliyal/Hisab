@@ -402,9 +402,9 @@ private fun SyncTab(
                     }
                     StatusLine("Wi-Fi", state.wifiStatus, toneOf(state.wifiStatus, state.syncOn))
                     StatusLine("Nearby (Bluetooth)", state.nearbyStatus, toneOf(state.nearbyStatus, state.syncOn))
-                    if (!nearbyPermission.granted) {
+                    if (!nearbyPermission.granted || state.nearbyStatus.contains("MISSING_PERMISSION")) {
                         FilledTonalButton(onClick = nearbyPermission.request, shape = MaterialTheme.shapes.large) {
-                            Text("Allow nearby devices")
+                            Text("Allow nearby devices and location")
                         }
                     }
                     Button(

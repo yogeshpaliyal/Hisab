@@ -16,7 +16,7 @@ object Changes {
 
     /**
      * One line per change in [events] (normally what a sync just brought in), using [before]
-     * for what things looked like and [after] for names. Events by [myId] are skipped: you
+     * for what things looked like and [after] for names. Events by member [myId] are skipped: you
      * already know about your own changes.
      */
     fun describe(events: List<Envelope>, before: LedgerState, after: LedgerState, myId: String): List<String> {
@@ -26,8 +26,8 @@ object Changes {
         fun name(id: String) = after.nameOf(id)
 
         for (e in events.sortedBy { it.hlc }) {
-            val who = name(e.author)
-            val mine = e.author == myId
+            val who = name(e.by)
+            val mine = e.by == myId
             when (val p = e.payload) {
                 is Payload.ExpenseAdded -> {
                     addedHere += p.expenseId
@@ -48,7 +48,7 @@ object Changes {
                 }
                 is Payload.SettlementRecorded -> if (!mine) {
                     lines += "${name(p.from)} paid ${name(p.to)} ${Money.format(p.amount)}" +
-                        if (e.author != p.from) " (recorded by $who)" else ""
+                        if (e.by != p.from) " (recorded by $who)" else ""
                 }
                 is Payload.MemberJoined -> if (!mine && p.memberId !in before.members) {
                     lines += "${p.name} joined"

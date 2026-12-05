@@ -49,6 +49,14 @@ class HisabApp(private val deps: PlatformDeps) {
     private val root = deps.dataDir.toPath() / "hisab"
     private val controllers = mutableMapOf<String, GroupController>()
 
+    /**
+     * This install's id, the author of the events it writes. Left out of backups on purpose:
+     * a phone restored from a backup gets a new one, so it can't reuse event numbers the old
+     * phone gave out after the backup. Who you are (your member id) is in device.json.
+     */
+    private val installId: String = readJson("install.json", String.serializer())
+        ?: randomId().also { writeJson("install.json", String.serializer(), it) }
+
     @OptIn(ExperimentalTime::class)
     fun now(): Long = Clock.System.now().toEpochMilliseconds()
 
@@ -94,7 +102,7 @@ class HisabApp(private val deps: PlatformDeps) {
         val info = GroupInfo(randomId(), name.trim().ifEmpty { "Our flat" }, deps.crypto.generateKey(), now())
         saveGroup(info)
         val store = FileEventStore.open(eventsFile(info.groupId), fs)
-        Replica(me.id, store, ::now).createGroup(info.groupId, info.name, me.name)
+        Replica(installId, store, ::now, memberId = me.id).createGroup(info.groupId, info.name, me.name)
         ensureBackgroundSync()
         return info
     }
@@ -163,6 +171,7 @@ class HisabApp(private val deps: PlatformDeps) {
         viewingGroupId = info.groupId
         syncGroup(info)
         controller(info).markSeen()
+        controller(info).retryNearbyIfFailed()
     }
 
     /** Syncs [info] (one group at a time: phones meet on the group both have open or last opened). */
@@ -236,6 +245,7 @@ class HisabApp(private val deps: PlatformDeps) {
         GroupController(
             scope = scope,
             dispatcher = appDispatcher,
+            installId = installId,
             info = info,
             me = { requireNotNull(_device.value) },
             store = FileEventStore.open(eventsFile(info.groupId), fs),

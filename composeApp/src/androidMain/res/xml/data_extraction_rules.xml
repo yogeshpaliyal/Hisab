@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+. Backs up Hisab's data (who you are, your groups and their history) to your
+     Google account, only when the backup is end-to-end encrypted with your screen lock.
+     install.json stays out: a restored phone gets a new install id (see HisabApp.installId). -->
+<data-extraction-rules>
+    <cloud-backup disableIfNoEncryptionCapabilities="true">
+        <include domain="file" path="hisab/" />
+        <exclude domain="file" path="hisab/install.json" />
+    </cloud-backup>
+    <device-transfer>
+        <include domain="file" path="hisab/" />
+        <exclude domain="file" path="hisab/install.json" />
+    </device-transfer>
+</data-extraction-rules>

@@ -88,6 +88,8 @@ data class GroupUiState(
 class GroupController internal constructor(
     private val scope: CoroutineScope,
     private val dispatcher: CoroutineDispatcher,
+    /** This install (event author); [me] is the person. */
+    installId: String,
     val info: GroupInfo,
     private val me: () -> DeviceIdentity,
     store: FileEventStore,
@@ -100,13 +102,19 @@ class GroupController internal constructor(
     private val now: () -> Long,
 ) {
     private val lock = Mutex()
-    private val replica = Replica(me().id, store, now)
-    private val myShortId = me().id.take(8)
-    private val namePrefix = "hisab-${info.groupId.take(8)}-"
-    private val myEndpointName = namePrefix + myShortId
+    private val replica = Replica(installId, store, now, memberId = me().id)
 
-    private val wifiPeers = mutableMapOf<String, Peer>() // by shortId
-    private val nearbyEndpoints = mutableMapOf<String, String>() // endpointId -> shortId
+    // Advertised as "hisab-<group 8>-<member 8><install 4>": the member part names the person
+    // (so the UI can show who it is before syncing), the install part tells two phones of the
+    // same person apart (old and restored), and the whole suffix decides who dials whom.
+    private val namePrefix = "hisab-${info.groupId.take(8)}-"
+    private val mySuffix = me().id.take(8) + installId.take(4)
+    private val myEndpointName = namePrefix + mySuffix
+
+    private val wifiPeers = mutableMapOf<String, Peer>() // by member short id
+    private val nearbyEndpoints = mutableMapOf<String, String>() // endpointId -> endpoint name
+    private var nearbyFailed = false
+    private var nearbyFailedAt = 0L
     private val nearbyLinks = mutableMapOf<String, NearbyLink>() // endpointId -> open link
     private val nearbyDialing = mutableSetOf<String>()
     private val status = mutableMapOf<String, PeerStatus>() // by shortId
@@ -181,7 +189,7 @@ class GroupController internal constructor(
     private suspend fun refresh() {
         val ledger = lock.withLock { replica.state() }
         val reachable = wifiPeers.keys.associateWith { setOf(Via.Wifi) }.toMutableMap()
-        nearbyEndpoints.values.forEach { id -> reachable[id] = (reachable[id] ?: emptySet()) + Via.Nearby }
+        nearbyEndpoints.values.mapNotNull(::shortIdOf).forEach { id -> reachable[id] = (reachable[id] ?: emptySet()) + Via.Nearby }
         val peers = status.values.map { it.copy(viaNow = reachable[it.shortId] ?: emptySet()) }
         _state.update {
             it.copy(ledger = ledger, peers = peers.sortedBy { p -> p.name ?: p.shortId })
@@ -202,6 +210,8 @@ class GroupController internal constructor(
             while (isActive) {
                 delay(20_000)
                 syncWithAll(onlyIfInitiator = true)
+                // Nearby failed (e.g. a permission was missing when it started): try again now and then.
+                if (nearbyFailed && now() - nearbyFailedAt > 60_000) restartNearbyNow()
             }
         }
     }
@@ -228,13 +238,21 @@ class GroupController internal constructor(
     /** Call after the person grants Bluetooth / nearby-devices permissions. */
     fun restartNearby() {
         if (!_state.value.syncOn || nearby == null) return
-        scope.launch {
-            nearby.stop()
-            nearbyEndpoints.clear()
-            nearbyLinks.clear()
-            nearbyDialing.clear()
-            startNearby()
-        }
+        scope.launch { restartNearbyNow() }
+    }
+
+    /** The group was opened: if Nearby had failed, try it again (permissions may be granted now). */
+    fun retryNearbyIfFailed() {
+        if (nearbyFailed) restartNearby()
+    }
+
+    private fun restartNearbyNow() {
+        val transport = nearby ?: return
+        transport.stop()
+        nearbyEndpoints.clear()
+        nearbyLinks.clear()
+        nearbyDialing.clear()
+        startNearby()
     }
 
     /** "Sync now": dial every phone we can see, on every transport. */
@@ -245,14 +263,23 @@ class GroupController internal constructor(
 
     private suspend fun syncWithAll(onlyIfInitiator: Boolean) {
         wifiPeers.values.toList().forEach { syncOverWifi(it, onlyIfInitiator) }
-        nearbyEndpoints.toList().forEach { (endpointId, shortId) -> dialNearby(endpointId, shortId, onlyIfInitiator) }
+        nearbyEndpoints.toList().forEach { (endpointId, name) -> dialNearby(endpointId, name, onlyIfInitiator) }
     }
 
-    private fun shouldDial(peerShortId: String, onlyIfInitiator: Boolean) =
-        !onlyIfInitiator || myShortId < peerShortId
+    /** The peer's suffix (member + install), or null if it isn't a phone of this group or is this phone. */
+    private fun suffixOf(name: String): String? {
+        if (!name.startsWith(namePrefix)) return null
+        val suffix = name.removePrefix(namePrefix).take(12)
+        return suffix.takeIf { it.length >= 8 && !name.removePrefix(namePrefix).startsWith(mySuffix) }
+    }
 
-    private fun shortIdOf(name: String): String? =
-        if (name.startsWith(namePrefix)) name.removePrefix(namePrefix).take(8).takeIf { it != myShortId } else null
+    /** The member short id (first 8 of the member id) a peer advertises. */
+    private fun shortIdOf(name: String): String? = suffixOf(name)?.take(8)
+
+    private fun shouldDial(peerName: String, onlyIfInitiator: Boolean): Boolean {
+        val peer = suffixOf(peerName) ?: return false
+        return !onlyIfInitiator || mySuffix < peer
+    }
 
     // ---- Wi-Fi (mDNS + TCP) -------------------------------------------------------------------
 
@@ -289,7 +316,7 @@ class GroupController internal constructor(
 
     private suspend fun syncOverWifi(peer: Peer, onlyIfInitiator: Boolean) {
         val shortId = shortIdOf(peer.serviceName) ?: return
-        if (!shouldDial(shortId, onlyIfInitiator)) return
+        if (!shouldDial(peer.serviceName, onlyIfInitiator)) return
         val socket = try {
             LanTransport.connect(peer.host, peer.port)
         } catch (e: Throwable) {
@@ -313,14 +340,15 @@ class GroupController internal constructor(
 
     private fun startNearby() {
         val transport = nearby ?: return
+        nearbyFailed = false
         _state.update { it.copy(nearbyStatus = "Looking for phones over Bluetooth / Wi-Fi Direct") }
         transport.start(NearbyTransport.SERVICE_ID, myEndpointName, object : NearbyListener {
             override fun onEndpointFound(endpointId: String, endpointName: String) {
                 val shortId = shortIdOf(endpointName) ?: return
                 scope.launch {
-                    nearbyEndpoints[endpointId] = shortId
+                    nearbyEndpoints[endpointId] = endpointName
                     seen(shortId, Via.Nearby)
-                    dialNearby(endpointId, shortId, onlyIfInitiator = true)
+                    dialNearby(endpointId, endpointName, onlyIfInitiator = true)
                 }
             }
 
@@ -335,7 +363,7 @@ class GroupController internal constructor(
             override fun onConnectionFailed(endpointId: String, message: String) {
                 scope.launch {
                     nearbyDialing.remove(endpointId)
-                    nearbyEndpoints[endpointId]?.let { s -> setStatus(s) { it.copy(lastResult = "Nearby: $message") } }
+                    nearbyEndpoints[endpointId]?.let(::shortIdOf)?.let { s -> setStatus(s) { it.copy(lastResult = "Nearby: $message") } }
                 }
             }
 
@@ -351,14 +379,20 @@ class GroupController internal constructor(
             }
 
             override fun onError(message: String) {
-                scope.launch { _state.update { it.copy(nearbyStatus = message) } }
+                scope.launch {
+                    if (message.contains("failed", ignoreCase = true) || message.contains("Needs", ignoreCase = true)) {
+                        nearbyFailed = true
+                        nearbyFailedAt = now()
+                    }
+                    _state.update { it.copy(nearbyStatus = message) }
+                }
             }
         })
     }
 
-    private fun dialNearby(endpointId: String, shortId: String, onlyIfInitiator: Boolean) {
+    private fun dialNearby(endpointId: String, endpointName: String, onlyIfInitiator: Boolean) {
         val transport = nearby ?: return
-        if (!shouldDial(shortId, onlyIfInitiator)) return
+        if (!shouldDial(endpointName, onlyIfInitiator)) return
         if (endpointId in nearbyDialing || endpointId in nearbyLinks) return
         nearbyDialing += endpointId
         transport.connect(endpointId)
@@ -431,7 +465,7 @@ class GroupController internal constructor(
     }
 
     private suspend fun recordResult(session: SyncSession, knownShortId: String?, via: Via, error: Throwable?) {
-        val shortId = knownShortId ?: session.peerDeviceId?.take(8) ?: return refresh()
+        val shortId = knownShortId ?: session.peerMemberId?.take(8) ?: return refresh()
         val ok = error == null && session.isFinished && session.error == null
         val result = when {
             !ok -> "${via.label}: ${error?.message ?: session.error ?: "sync failed"}"
@@ -441,7 +475,7 @@ class GroupController internal constructor(
         }
         setStatus(shortId) {
             it.copy(
-                deviceId = session.peerDeviceId ?: it.deviceId,
+                deviceId = session.peerMemberId ?: it.deviceId,
                 name = session.peerName ?: it.name,
                 lastSyncedAtMillis = if (ok) now() else it.lastSyncedAtMillis,
                 lastResult = result,
