@@ -25,10 +25,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalButton
@@ -85,6 +88,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
     var adding by remember { mutableStateOf(false) }
     var reporting by remember { mutableStateOf(false) }
     var renaming by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val sharing = rememberFileSharing(onPicked = {})
@@ -115,9 +119,31 @@ fun GroupScreen(app: HisabApp, controller: GroupController, updater: AppUpdater?
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
                 },
                 actions = {
-                    IconButton(onClick = { reporting = true }) { Icon(Icons.Default.DateRange, "Report") }
                     IconButton(onClick = shareUpdates) { Icon(Icons.Default.Share, "Send updates") }
                     IconButton(onClick = { controller.syncNow() }) { Icon(Icons.Default.Refresh, "Sync now") }
+                    Box {
+                        IconButton(onClick = { menuOpen = true }) { Icon(Icons.Default.MoreVert, "More") }
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Report") },
+                                onClick = { menuOpen = false; reporting = true },
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Your name") },
+                                onClick = { menuOpen = false; renaming = true },
+                            )
+                            if (updater != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Check for updates") },
+                                    onClick = { menuOpen = false; updater.check(false); tab = GroupTab.Expenses },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text("All groups") },
+                                onClick = { menuOpen = false; onBack() },
+                            )
+                        }
+                    }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.surface),
             )

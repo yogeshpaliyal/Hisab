@@ -55,6 +55,15 @@ fun UpdateBanner(updater: AppUpdater?, modifier: Modifier = Modifier) {
             title = "Installing ${s.info.version}"
             body = "Confirm on the next screen. Hisab restarts as the new version; your data stays."
         }
+        is UpdateState.Checking -> {
+            title = "Checking for updates…"
+            body = null
+        }
+        is UpdateState.UpToDate -> {
+            title = "You're up to date"
+            body = "Hisab ${updater.currentVersion} is the newest version."
+            secondary = "OK" to updater.dismiss
+        }
         is UpdateState.Failed -> {
             title = "Update"
             body = s.message
