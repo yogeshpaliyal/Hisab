@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Only the folder of sync files the person chooses to share. -->
+<!-- Only sync files the person chooses to share, and Hisab's own downloaded updates. -->
 <paths>
     <cache-path name="shared" path="shared/" />
+    <!-- A downloaded Hisab update, opened in Android's installer. -->
+    <cache-path name="updates" path="updates/" />
 </paths>

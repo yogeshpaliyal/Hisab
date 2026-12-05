@@ -53,7 +53,14 @@ fun UpdateBanner(updater: AppUpdater?, modifier: Modifier = Modifier) {
         }
         is UpdateState.Installing -> {
             title = "Installing ${s.info.version}"
-            body = "Confirm on the next screen. Hisab restarts as the new version; your data stays."
+            body = "Confirm on Android's screen. Hisab restarts as the new version; your data stays."
+            secondary = "Not seeing it?" to updater.installOtherWay
+        }
+        is UpdateState.ReadyToInstall -> {
+            title = "Ready to install ${s.info.version}"
+            body = "Tap Install and confirm. Hisab restarts as the new version; your data stays."
+            primary = "Install" to updater.update
+            secondary = "Other way" to updater.installOtherWay
         }
         is UpdateState.Checking -> {
             title = "Checking for updates…"

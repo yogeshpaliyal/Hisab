@@ -15,6 +15,7 @@ actual fun rememberAppUpdater(): AppUpdater? {
             state = updater.state,
             check = { quiet -> updater.check(quiet) },
             update = { updater.update() },
+            installOtherWay = { updater.installOtherWay() },
             dismiss = { updater.dismiss() },
         )
     }

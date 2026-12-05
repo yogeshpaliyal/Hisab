@@ -38,6 +38,10 @@ class Updater private constructor(private val context: Context) {
     private val _state = MutableStateFlow<UpdateState>(UpdateState.Idle)
     val state: StateFlow<UpdateState> = _state
     private var apkUrl: String? = null
+    private var downloaded: File? = null
+    private var downloadedInfo: UpdateInfo? = null
+    /** Android's "Update this app?" screen, kept so the app can open it from the foreground. */
+    private var pendingConfirm: Intent? = null
 
     val currentVersion: String =
         if (BuildConfig.DEBUG) "${BuildConfig.VERSION_NAME} (${BuildConfig.GIT_SHA.take(7).ifEmpty { "local" }})"
@@ -96,6 +100,17 @@ class Updater private constructor(private val context: Context) {
         val info = when (val s = _state.value) {
             is UpdateState.Available -> s.info
             is UpdateState.NeedsPermission -> s.info
+            is UpdateState.ReadyToInstall -> {
+                // Open the confirm screen from the app itself (allowed while it's on screen).
+                val confirm = pendingConfirm
+                if (confirm != null) {
+                    runCatching { context.startActivity(Intent(confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        .onFailure { installOtherWay() }
+                } else {
+                    installOtherWay()
+                }
+                return
+            }
             else -> return
         }
         val url = apkUrl ?: return
@@ -111,6 +126,8 @@ class Updater private constructor(private val context: Context) {
         scope.launch {
             runCatching {
                 val file = download(url, info)
+                downloaded = file
+                downloadedInfo = info
                 _state.value = UpdateState.Installing(info)
                 install(file)
             }.onFailure { _state.value = UpdateState.Failed("Update failed: ${it.message ?: "download error"}") }
@@ -119,6 +136,26 @@ class Updater private constructor(private val context: Context) {
 
     internal fun installFailed(message: String) {
         _state.value = UpdateState.Failed("Update didn't install: $message")
+    }
+
+    /** Android wants the person to confirm. Try opening its screen; keep it for the Install button too. */
+    internal fun needsConfirmation(confirm: Intent) {
+        pendingConfirm = confirm
+        downloadedInfo?.let { _state.value = UpdateState.ReadyToInstall(it) }
+        // Some phones block opening it from here (the result arrives in the background);
+        // then the person taps Install in the app.
+        runCatching { context.startActivity(Intent(confirm).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+    }
+
+    /** The classic way: open the downloaded APK in Android's package installer. */
+    fun installOtherWay() {
+        val file = downloaded?.takeIf { it.exists() } ?: return
+        val uri = androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.files", file)
+        val view = Intent(Intent.ACTION_VIEW)
+            .setDataAndType(uri, "application/vnd.android.package-archive")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(view) }
+            .onFailure { _state.value = UpdateState.Failed("Couldn't open the installer: ${it.message}") }
     }
 
     private fun restoreAvailable() {
@@ -295,9 +332,10 @@ class InstallResultReceiver : BroadcastReceiver() {
                 @Suppress("DEPRECATION")
                 val confirm = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)
                 else intent.getParcelableExtra(Intent.EXTRA_INTENT)
-                confirm?.let { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                confirm?.let { Updater.get(context).needsConfirmation(it) }
             }
             PackageInstaller.STATUS_SUCCESS -> Unit // the app restarts as the new version
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Updater.get(context).installFailed("cancelled")
             else -> Updater.get(context).installFailed(
                 intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "status $status",
             )
