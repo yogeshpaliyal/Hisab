@@ -16,13 +16,27 @@ struct ComposeView: UIViewControllerRepresentable {
             nearby: nil,
             // iOS doesn't let apps keep connections open in the background: sync runs while Hisab is open.
             background: nil,
-            notifier: nil,
-            radios: nil
+            notifier: IosChangeNotifier.shared,
+            radios: IosRadios(),
+            qrScanner: IosQrScanner()
         )
-        return MainViewControllerKt.MainViewController(deps: deps)
+        let controller = MainViewControllerKt.MainViewController(deps: deps)
+        Self.keepInstallIdOutOfBackups(dataDir: dir)
+        return controller
     }
 
     func updateUIViewController(_ uiViewController: UIViewController, context: Context) {}
+
+    /// hisab/install.json is this install's id (the author of its events). It must not come
+    /// back from an iCloud backup: a restored phone gets a new one, so it can't reuse event
+    /// numbers the old phone gave out after the backup (same rule as Android's backup rules).
+    private static func keepInstallIdOutOfBackups(dataDir: URL) {
+        var url = dataDir.appendingPathComponent("hisab/install.json")
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        try? url.setResourceValues(values)
+    }
 }
 
 struct ContentView: View {

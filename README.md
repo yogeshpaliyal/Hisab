@@ -88,7 +88,9 @@ Requires JDK 17.
 ./gradlew :composeApp:installDebug         # Android, installs as "Hisab Debug"
 ```
 
-iOS (on a Mac with Xcode):
+iOS (on a Mac with Xcode). On iPhone: Wi-Fi sync with Android and iPhones, "what changed" notifications while Hisab is open, QR scanning to join (VisionKit), and `.hisab` update files that open in Hisab from WhatsApp or Files. Not on iPhone: Nearby (Bluetooth) sync (planned) and background sync (iOS doesn't allow it). iCloud Backup includes Hisab, except the install id, for the same reason as on Android.
+
+
 
 ```bash
 brew install xcodegen
