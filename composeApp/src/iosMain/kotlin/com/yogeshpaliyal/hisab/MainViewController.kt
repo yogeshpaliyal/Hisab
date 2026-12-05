@@ -36,3 +36,8 @@ fun openGroupFromNotification(groupId: String) {
     val app = IosHost.app
     if (app != null) app.requestOpen(groupId) else IosHost.pendingOpenGroup = groupId
 }
+
+/** iOS woke Hisab in the background for a short sync. Called from Swift (IosBackgroundSync). */
+fun backgroundSyncPass() {
+    IosHost.app?.backgroundSyncPass()
+}

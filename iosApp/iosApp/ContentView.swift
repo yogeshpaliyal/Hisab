@@ -14,7 +14,8 @@ struct ComposeView: UIViewControllerRepresentable {
             discovery: BonjourDiscovery(),
             // Google Nearby Connections has an iOS SDK too; wiring it up is a later step.
             nearby: nil,
-            // iOS doesn't let apps keep connections open in the background: sync runs while Hisab is open.
+            // iOS doesn't let apps keep connections open in the background: sync runs while Hisab is open,
+            // plus short background passes (IosBackgroundSync.swift).
             background: nil,
             notifier: IosChangeNotifier.shared,
             radios: IosRadios(),

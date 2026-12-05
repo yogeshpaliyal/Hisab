@@ -11,6 +11,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> Bool {
         UNUserNotificationCenter.current().delegate = IosChangeNotifier.shared
         IosChangeNotifier.shared.requestPermission()
+        IosBackgroundSync.shared.register()
         return true
     }
 }
@@ -28,6 +29,11 @@ struct iOSApp: App {
         }
         .onChange(of: scenePhase) { phase in
             MainViewControllerKt.setAppForeground(on: phase == .active)
+            switch phase {
+            case .background: IosBackgroundSync.shared.enteredBackground()
+            case .active: IosBackgroundSync.shared.becameActive()
+            default: break
+            }
         }
     }
 

@@ -195,6 +195,16 @@ class HisabApp(private val deps: PlatformDeps) {
         syncGroup(group)
     }
 
+    /**
+     * A short sync while the app is woken in the background (iOS Background App Refresh):
+     * restart discovery for the last opened group, since a suspended app's listeners are stale,
+     * and sync with whoever is found. Changes that arrive notify, as the app isn't in front.
+     */
+    fun backgroundSyncPass() {
+        resumeSync()
+        syncing?.networkChanged()
+    }
+
     /** The group screen closed: keep syncing in the background if allowed, else stop. */
     fun leftGroupScreen(controller: GroupController) {
         if (viewingGroupId == controller.info.groupId) viewingGroupId = null

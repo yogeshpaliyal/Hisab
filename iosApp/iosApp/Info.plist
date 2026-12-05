@@ -80,6 +80,15 @@
 	<!-- Copy the file in when opened (no in-place editing). -->
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<false/>
+	<!-- Background App Refresh: iOS wakes Hisab now and then for a short sync (IosBackgroundSync.swift). -->
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>fetch</string>
+	</array>
+	<key>BGTaskSchedulerPermittedIdentifiers</key>
+	<array>
+		<string>com.yogeshpaliyal.hisab.refresh</string>
+	</array>
 	<key>UISupportedInterfaceOrientations</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>
