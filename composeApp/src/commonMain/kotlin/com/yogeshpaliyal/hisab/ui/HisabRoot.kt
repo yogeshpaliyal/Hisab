@@ -66,7 +66,13 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 @Composable
-fun HisabRoot(app: HisabApp) = HisabTheme {
+fun HisabRoot(app: HisabApp) {
+    val wallpaper by app.wallpaperColors.collectAsState()
+    HisabTheme(wallpaperColors = wallpaper) { HisabScreens(app) }
+}
+
+@Composable
+private fun HisabScreens(app: HisabApp) {
     val updater = rememberAppUpdater()
     LaunchedEffect(updater) { updater?.check(true) }
     val device by app.device.collectAsState()

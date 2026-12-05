@@ -21,8 +21,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 /**
- * Material 3 with an Expressive feel, using stable APIs: wallpaper colours where available
- * (Android 12+), a warm green brand scheme elsewhere, roomier rounded shapes, heavier type for
+ * Material 3 with an Expressive feel, using stable APIs: Hisab's green brand scheme, tuned for
+ * clear contrast (wallpaper colours are an option in Settings), roomier rounded shapes, heavier type for
  * headlines and numbers, and springy motion (see [Motion]).
  */
 
@@ -35,9 +35,10 @@ private val LightBrand = lightColorScheme(
     onPrimary = Color.White,
     primaryContainer = Color(0xFF89F8C7),
     onPrimaryContainer = Color(0xFF002114),
-    secondary = Color(0xFF4D6357),
-    secondaryContainer = Color(0xFFCFE9D9),
-    onSecondaryContainer = Color(0xFF092016),
+    secondary = Color(0xFF3F5A4D),
+    // Tonal buttons and chips sit on this: saturated enough to stand out from the background.
+    secondaryContainer = Color(0xFFB9E6CC),
+    onSecondaryContainer = Color(0xFF00210F),
     tertiary = Color(0xFF8B4A00),
     tertiaryContainer = Color(0xFFFFDCC2),
     onTertiaryContainer = Color(0xFF2D1600),
@@ -46,6 +47,10 @@ private val LightBrand = lightColorScheme(
     onErrorContainer = Color(0xFF410002),
     background = Color(0xFFF5FBF5),
     surface = Color(0xFFF5FBF5),
+    onSurface = Color(0xFF151D18),
+    onSurfaceVariant = Color(0xFF3D4943),
+    outline = Color(0xFF5E6E65),
+    outlineVariant = Color(0xFFBCCAC1),
     surfaceContainerLowest = Color.White,
     surfaceContainerLow = Color(0xFFEFF5EF),
     surfaceContainer = Color(0xFFE9EFE9),
@@ -64,8 +69,20 @@ private val DarkBrand = darkColorScheme(
     tertiary = Color(0xFFFFB77C),
     tertiaryContainer = Color(0xFF6A3800),
     onTertiaryContainer = Color(0xFFFFDCC2),
+    error = Color(0xFFFFB4AB),
     errorContainer = Color(0xFF93000A),
     onErrorContainer = Color(0xFFFFDAD6),
+    background = Color(0xFF0E1512),
+    surface = Color(0xFF0E1512),
+    onSurface = Color(0xFFDEE5DF),
+    onSurfaceVariant = Color(0xFFBFC9C2),
+    outline = Color(0xFF8A958E),
+    outlineVariant = Color(0xFF3F4943),
+    surfaceContainerLowest = Color(0xFF09100D),
+    surfaceContainerLow = Color(0xFF161D1A),
+    surfaceContainer = Color(0xFF1A221E),
+    surfaceContainerHigh = Color(0xFF252C28),
+    surfaceContainerHighest = Color(0xFF303733),
 )
 
 private val HisabShapes = Shapes(
@@ -105,10 +122,11 @@ object MoneyColors {
     fun negative(): Color = MaterialTheme.colorScheme.error
 }
 
+/** [wallpaperColors]: use Material You colours from the wallpaper where available (off by default). */
 @Composable
-fun HisabTheme(content: @Composable () -> Unit) {
+fun HisabTheme(wallpaperColors: Boolean = false, content: @Composable () -> Unit) {
     val dark = isSystemInDarkTheme()
-    val colors = dynamicColorScheme(dark) ?: if (dark) DarkBrand else LightBrand
+    val colors = (if (wallpaperColors) dynamicColorScheme(dark) else null) ?: if (dark) DarkBrand else LightBrand
     MaterialTheme(
         colorScheme = colors,
         shapes = HisabShapes,

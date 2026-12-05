@@ -34,6 +34,7 @@ fun SettingsScreen(app: HisabApp, updater: AppUpdater?, onBack: () -> Unit) {
     val background by app.backgroundSync.collectAsState()
     val updateState = updater?.state?.collectAsState()?.value
     val uri = LocalUriHandler.current
+    val supportsWallpaper = dynamicColorScheme(false) != null
     var renaming by remember { mutableStateOf(false) }
     var importing by remember { mutableStateOf(false) }
     PlatformBackHandler(onBack = onBack)
@@ -53,6 +54,20 @@ fun SettingsScreen(app: HisabApp, updater: AppUpdater?, onBack: () -> Unit) {
                 GroupedRow(0, 1, onClick = { renaming = true }) {
                     Avatar(me?.name.orEmpty(), me?.id.orEmpty())
                     TwoLines(me?.name ?: "", "Your name · tap to change. Roommates see it after their next sync.")
+                }
+            }
+
+            if (supportsWallpaper) {
+                item { SectionTitle("Look") }
+                item {
+                    val wallpaper by app.wallpaperColors.collectAsState()
+                    GroupedRow(0, 1, onClick = { app.setWallpaperColors(!wallpaper) }) {
+                        TwoLines(
+                            "Match wallpaper colours",
+                            if (wallpaper) "Using your phone's Material You colours." else "Using Hisab's green, with the clearest contrast.",
+                        )
+                        Switch(checked = wallpaper, onCheckedChange = { app.setWallpaperColors(it) })
+                    }
                 }
             }
 

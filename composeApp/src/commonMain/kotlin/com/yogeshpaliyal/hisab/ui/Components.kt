@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.Check
 
 /** A coloured initial, used for people and expenses. The colour is stable for a given key. */
 @Composable
@@ -131,6 +132,47 @@ fun GroupedRow(
             content = content,
         )
     }
+}
+
+/**
+ * A choice chip whose state is obvious: selected = filled primary with a ✓ and bold label;
+ * not selected = outlined. Used everywhere a person picks people or options.
+ */
+@Composable
+fun SelectChip(selected: Boolean, label: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    androidx.compose.material3.FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Text(
+                label,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        },
+        leadingIcon = if (selected) {
+            { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Default.Check, null, Modifier.size(18.dp)) }
+        } else {
+            null
+        },
+        shape = RoundedCornerShape(50),
+        colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+            labelColor = MaterialTheme.colorScheme.onSurface,
+            selectedContainerColor = MaterialTheme.colorScheme.primary,
+            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+            selectedLeadingIconColor = MaterialTheme.colorScheme.onPrimary,
+        ),
+        border = androidx.compose.material3.FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = MaterialTheme.colorScheme.outline,
+            selectedBorderColor = MaterialTheme.colorScheme.primary,
+            borderWidth = 1.dp,
+            selectedBorderWidth = 1.dp,
+        ),
+        modifier = modifier.height(40.dp),
+    )
 }
 
 /** A grouped-list row without the side margins, for use inside a padded sheet or card. */

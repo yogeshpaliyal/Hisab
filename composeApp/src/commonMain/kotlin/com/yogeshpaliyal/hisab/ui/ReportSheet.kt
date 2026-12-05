@@ -16,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -110,10 +109,10 @@ fun ReportSheet(state: GroupUiState, nowMillis: Long, onDismiss: () -> Unit) {
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Period.entries.forEach { p ->
-                    FilterChip(
+                    SelectChip(
                         selected = period == p,
+                        label = if (p == Period.Custom && custom != null) custom!!.label() else p.label,
                         onClick = { if (p == Period.Custom) picking = true else period = p },
-                        label = { Text(if (p == Period.Custom && custom != null) custom!!.label() else p.label) },
                     )
                 }
             }

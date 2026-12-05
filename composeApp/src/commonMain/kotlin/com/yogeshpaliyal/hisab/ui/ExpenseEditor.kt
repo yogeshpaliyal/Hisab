@@ -17,7 +17,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -137,49 +136,92 @@ fun ExpenseEditor(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                Text("Paid by", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel("Who paid?")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     members.forEach { m ->
-                        FilterChip(
+                        SelectChip(
                             selected = paidBy == m.id,
+                            label = if (m.id == myId) "You" else m.name,
                             onClick = { paidBy = m.id },
-                            label = { Text(if (m.id == myId) "You" else m.name) },
                         )
                     }
                 }
 
-                Text("Split", style = MaterialTheme.typography.labelLarge)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SplitMode.entries.forEach { s ->
-                        FilterChip(selected = mode == s, onClick = { mode = s; error = null }, label = { Text(s.label) })
-                    }
-                }
+                SectionLabel("How to split?")
+                PillSwitcher(
+                    options = SplitMode.entries,
+                    selected = mode,
+                    label = { it.label },
+                    onSelect = { mode = it; error = null },
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
                 if (mode == SplitMode.Equal) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val count = members.count { included[it.id] == true }
+                    SectionLabel("Split between · $count of ${members.size}")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         members.forEach { m ->
-                            FilterChip(
+                            SelectChip(
                                 selected = included[m.id] == true,
+                                label = if (m.id == myId) "You" else m.name,
                                 onClick = { included[m.id] = included[m.id] != true; error = null },
-                                label = { Text(if (m.id == myId) "You" else m.name) },
                             )
                         }
                     }
                 } else {
+                    SectionLabel(
+                        when (mode) {
+                            SplitMode.Exact -> "Amount for each person"
+                            SplitMode.Percent -> "Percentage for each person"
+                            else -> "Shares for each person (e.g. 2 : 1 : 1)"
+                        },
+                    )
                     members.forEach { m ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(if (m.id == myId) "You" else m.name, Modifier.weight(1f))
+                        val filled = !values[m.id].isNullOrBlank()
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Avatar(if (m.id == myId) "You" else m.name, m.id, size = 36.dp)
+                            Text(
+                                if (m.id == myId) "You" else m.name,
+                                Modifier.weight(1f),
+                                fontWeight = if (filled) FontWeight.Bold else FontWeight.Normal,
+                                color = if (filled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             OutlinedTextField(
                                 value = values[m.id] ?: "",
                                 onValueChange = { values[m.id] = it; error = null },
                                 singleLine = true,
-                                placeholder = { Text(if (mode == SplitMode.Shares) "1" else "0") },
-                                suffix = { Text(if (mode == SplitMode.Percent) "%" else "") },
+                                placeholder = { Text(if (mode == SplitMode.Shares) "0" else "0") },
+                                prefix = { if (mode == SplitMode.Exact) Text("₹") },
+                                suffix = { if (mode == SplitMode.Percent) Text("%") },
+                                shape = MaterialTheme.shapes.medium,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 modifier = Modifier.weight(1f),
                             )
                         }
                     }
+                    // How far the numbers are from adding up.
+                    val total = Money.parseRupees(amount)
+                    val progress = when (mode) {
+                        SplitMode.Exact -> {
+                            val sum = members.sumOf { Money.parseRupees(values[it.id].orEmpty()) ?: 0L }
+                            if (total == null) "Assigned ${Money.format(sum)}"
+                            else if (sum == total) "✓ Adds up to ${Money.format(total)}"
+                            else "Assigned ${Money.format(sum)} of ${Money.format(total)} · ${Money.format(total - sum)} left"
+                        }
+                        SplitMode.Percent -> {
+                            val sum = members.sumOf { Money.parseRupees(values[it.id].orEmpty()) ?: 0L }
+                            if (sum == 10_000L) "✓ Adds up to 100%" else "${Money.format(sum).removePrefix("₹")}% of 100%"
+                        }
+                        else -> {
+                            val people = members.count { (values[it.id]?.trim()?.toIntOrNull() ?: 0) > 0 }
+                            "$people ${if (people == 1) "person" else "people"} with a share"
+                        }
+                    }
+                    Text(
+                        progress,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (progress.startsWith("✓")) MoneyColors.positive() else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
 
                 // Live preview of who owes what.
@@ -268,4 +310,9 @@ private fun ExpenseHistory(expense: Expense, ledger: LedgerState, myId: String, 
             }
         }
     }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
 }

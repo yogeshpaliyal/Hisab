@@ -282,6 +282,18 @@ class HisabApp(private val deps: PlatformDeps) {
         fs.atomicMove(tmp, root / name)
     }
 
+    // ---- look ---------------------------------------------------------------------------------
+
+    private val _wallpaperColors = MutableStateFlow(readJson("wallpaper-colors.json", Boolean.serializer()) ?: false)
+
+    /** Use the phone's Material You colours instead of Hisab's green. Off by default. */
+    val wallpaperColors: StateFlow<Boolean> = _wallpaperColors
+
+    fun setWallpaperColors(on: Boolean) {
+        writeJson("wallpaper-colors.json", Boolean.serializer(), on)
+        _wallpaperColors.value = on
+    }
+
     // ---- radios ---------------------------------------------------------------------------------
 
     private val _radios = MutableStateFlow(deps.radios?.current() ?: Radios.AllOn)
