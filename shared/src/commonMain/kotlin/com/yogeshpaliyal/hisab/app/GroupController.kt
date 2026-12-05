@@ -5,19 +5,25 @@ import com.yogeshpaliyal.hisab.core.LedgerState
 import com.yogeshpaliyal.hisab.core.Paise
 import com.yogeshpaliyal.hisab.core.Replica
 import com.yogeshpaliyal.hisab.platform.GroupCipher
+import com.yogeshpaliyal.hisab.platform.NearbyListener
+import com.yogeshpaliyal.hisab.platform.NearbyTransport
 import com.yogeshpaliyal.hisab.platform.Peer
 import com.yogeshpaliyal.hisab.platform.PeerDiscovery
 import com.yogeshpaliyal.hisab.platform.PeerListener
 import com.yogeshpaliyal.hisab.storage.FileEventStore
+import com.yogeshpaliyal.hisab.sync.Chunks
 import com.yogeshpaliyal.hisab.sync.GroupInvite
 import com.yogeshpaliyal.hisab.sync.Invites
 import com.yogeshpaliyal.hisab.sync.LanSyncServer
 import com.yogeshpaliyal.hisab.sync.LanTransport
+import com.yogeshpaliyal.hisab.sync.MessageChannel
+import com.yogeshpaliyal.hisab.sync.SyncRunner
 import com.yogeshpaliyal.hisab.sync.SyncSession
 import io.ktor.network.sockets.Socket
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,12 +34,16 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
+enum class Via(val label: String) { Wifi("Wi-Fi"), Nearby("Nearby") }
+
 data class PeerStatus(
-    val serviceName: String,
+    /** First 8 chars of the peer's device id; the same on Wi-Fi and Nearby. */
+    val shortId: String,
     val deviceId: String?,
     val name: String?,
     val lastSyncedAtMillis: Long?,
     val lastResult: String,
+    val seenVia: Set<Via>,
 )
 
 data class GroupUiState(
@@ -43,17 +53,24 @@ data class GroupUiState(
     val inviteCode: String,
     val syncOn: Boolean = false,
     val peers: List<PeerStatus> = emptyList(),
+    /** One-line diagnostics per transport, shown on the Sync tab. */
+    val wifiStatus: String = "Off",
+    val nearbyStatus: String = "Off",
 )
 
 /**
+ * Everything for one open group: local edits, and syncing with roommates' phones.
+ *
+ * Two ways to reach a phone, both used at once while sync is on:
+ *  - Wi-Fi: listen on a TCP port and advertise it over mDNS (needs the same network).
+ *  - Nearby: Google Nearby Connections over Bluetooth / Wi-Fi Direct (no shared network needed).
+ * Both run the same [SyncSession]; syncing twice with the same phone is harmless.
+ *
+ * Only the phone with the smaller id dials automatically, so two phones don't connect to
+ * each other twice; "Sync now" dials everyone.
+ *
  * Runs on a single-threaded scope (see HisabApp), so the maps below need no locking;
  * [lock] only guards the replica across suspension points during a sync.
- *
- * Everything for one open group: local edits, and syncing with roommates on the same Wi-Fi.
- *
- * While sync is on, this phone listens on a TCP port, advertises it over mDNS, and looks for
- * other phones advertising the same group. Only the phone with the smaller id dials, so two
- * phones don't connect to each other twice; "Sync now" dials everyone regardless.
  */
 class GroupController internal constructor(
     private val scope: CoroutineScope,
@@ -63,16 +80,22 @@ class GroupController internal constructor(
     store: FileEventStore,
     private val cipher: GroupCipher,
     private val discovery: PeerDiscovery,
+    private val nearby: NearbyTransport?,
     private val now: () -> Long,
 ) {
     private val lock = Mutex()
     private val replica = Replica(me().id, store, now)
     private val myShortId = me().id.take(8)
-    private val servicePrefix = "hisab-${info.groupId.take(8)}-"
+    private val namePrefix = "hisab-${info.groupId.take(8)}-"
+    private val myEndpointName = namePrefix + myShortId
 
-    private val peers = mutableMapOf<String, Peer>()
-    private val status = mutableMapOf<String, PeerStatus>()
-    private val server = LanSyncServer(scope) { socket -> runSession(socket, serviceName = null) }
+    private val wifiPeers = mutableMapOf<String, Peer>() // by shortId
+    private val nearbyEndpoints = mutableMapOf<String, String>() // endpointId -> shortId
+    private val nearbyLinks = mutableMapOf<String, NearbyLink>() // endpointId -> open link
+    private val nearbyDialing = mutableSetOf<String>()
+    private val status = mutableMapOf<String, PeerStatus>() // by shortId
+
+    private val server = LanSyncServer(scope) { socket -> runWifiSession(socket, shortId = null) }
     private var periodicJob: Job? = null
 
     private val _state = MutableStateFlow(
@@ -81,6 +104,7 @@ class GroupController internal constructor(
             myId = me().id,
             ledger = replica.state(),
             inviteCode = Invites.encode(GroupInvite(groupId = info.groupId, name = info.name, key = info.key)),
+            nearbyStatus = if (nearby == null) "Not available on this device yet" else "Off",
         ),
     )
     val state: StateFlow<GroupUiState> = _state
@@ -108,35 +132,20 @@ class GroupController internal constructor(
 
     private suspend fun refresh() {
         val ledger = lock.withLock { replica.state() }
-        _state.update { it.copy(ledger = ledger, peers = status.values.sortedBy { p -> p.name ?: p.serviceName }) }
+        _state.update {
+            it.copy(ledger = ledger, peers = status.values.sortedBy { p -> p.name ?: p.shortId })
+        }
     }
 
-    // ---- sync ------------------------------------------------------------------------------
+    // ---- start / stop ---------------------------------------------------------------------
 
     fun startSync() {
         if (_state.value.syncOn) return
         _state.update { it.copy(syncOn = true) }
         scope.launch {
             refresh()
-            val port = server.start()
-            discovery.advertise(servicePrefix + myShortId, port)
-            discovery.browse(object : PeerListener {
-                // Called on platform threads: hop onto our single-threaded scope.
-                override fun onPeerFound(peer: Peer) {
-                    if (!peer.serviceName.startsWith(servicePrefix)) return
-                    if (peerShortId(peer.serviceName) == myShortId) return
-                    scope.launch {
-                        peers[peer.serviceName] = peer
-                        status.getOrPut(peer.serviceName) { PeerStatus(peer.serviceName, null, null, null, "Found") }
-                        refresh()
-                        syncWith(peer, onlyIfInitiator = true)
-                    }
-                }
-
-                override fun onPeerLost(serviceName: String) {
-                    scope.launch { peers.remove(serviceName) }
-                }
-            })
+            startWifi()
+            startNearby()
         }
         periodicJob = scope.launch {
             while (isActive) {
@@ -148,70 +157,227 @@ class GroupController internal constructor(
 
     fun stopSync() {
         if (!_state.value.syncOn) return
-        _state.update { it.copy(syncOn = false) }
+        _state.update { it.copy(syncOn = false, wifiStatus = "Off", nearbyStatus = if (nearby == null) it.nearbyStatus else "Off") }
         periodicJob?.cancel()
         periodicJob = null
         scope.launch {
             discovery.stopBrowsing()
             discovery.stopAdvertising()
             server.stop()
-            peers.clear()
+            wifiPeers.clear()
+            nearby?.stop()
+            nearbyEndpoints.clear()
+            nearbyLinks.values.forEach { it.close() }
+            nearbyLinks.clear()
+            nearbyDialing.clear()
         }
     }
 
-    /** "Sync now": dial every phone we can see. */
+    /** Call after the person grants Bluetooth / nearby-devices permissions. */
+    fun restartNearby() {
+        if (!_state.value.syncOn || nearby == null) return
+        scope.launch {
+            nearby.stop()
+            nearbyEndpoints.clear()
+            nearbyLinks.clear()
+            nearbyDialing.clear()
+            startNearby()
+        }
+    }
+
+    /** "Sync now": dial every phone we can see, on every transport. */
     fun syncNow() {
         if (!_state.value.syncOn) startSync()
         scope.launch { syncWithAll(onlyIfInitiator = false) }
     }
 
     private suspend fun syncWithAll(onlyIfInitiator: Boolean) {
-        peers.values.toList().forEach { syncWith(it, onlyIfInitiator) }
+        wifiPeers.values.toList().forEach { syncOverWifi(it, onlyIfInitiator) }
+        nearbyEndpoints.toList().forEach { (endpointId, shortId) -> dialNearby(endpointId, shortId, onlyIfInitiator) }
     }
 
-    private suspend fun syncWith(peer: Peer, onlyIfInitiator: Boolean) {
-        if (onlyIfInitiator && myShortId > peerShortId(peer.serviceName)) return
+    private fun shouldDial(peerShortId: String, onlyIfInitiator: Boolean) =
+        !onlyIfInitiator || myShortId < peerShortId
+
+    private fun shortIdOf(name: String): String? =
+        if (name.startsWith(namePrefix)) name.removePrefix(namePrefix).take(8).takeIf { it != myShortId } else null
+
+    // ---- Wi-Fi (mDNS + TCP) -------------------------------------------------------------------
+
+    private suspend fun startWifi() {
+        val port = try {
+            server.start()
+        } catch (e: Throwable) {
+            setWifiStatus("Couldn't open a port: ${e.message}")
+            return
+        }
+        setWifiStatus("Looking on this Wi-Fi (port $port)")
+        discovery.advertise(myEndpointName, port)
+        discovery.browse(object : PeerListener {
+            // Called on platform threads: hop onto our single-threaded scope.
+            override fun onPeerFound(peer: Peer) {
+                val shortId = shortIdOf(peer.serviceName) ?: return
+                scope.launch {
+                    wifiPeers[shortId] = peer
+                    seen(shortId, Via.Wifi)
+                    syncOverWifi(peer, onlyIfInitiator = true)
+                }
+            }
+
+            override fun onPeerLost(serviceName: String) {
+                val shortId = shortIdOf(serviceName) ?: return
+                scope.launch { wifiPeers.remove(shortId) }
+            }
+
+            override fun onError(message: String) {
+                scope.launch { setWifiStatus(message) }
+            }
+        })
+    }
+
+    private suspend fun syncOverWifi(peer: Peer, onlyIfInitiator: Boolean) {
+        val shortId = shortIdOf(peer.serviceName) ?: return
+        if (!shouldDial(shortId, onlyIfInitiator)) return
         val socket = try {
             LanTransport.connect(peer.host, peer.port)
         } catch (e: Throwable) {
-            setStatus(peer.serviceName) { it.copy(lastResult = "Couldn't connect") }
+            setStatus(shortId) { it.copy(lastResult = "Wi-Fi: couldn't connect to ${peer.host}") }
             return
         }
-        runSession(socket, peer.serviceName)
+        runWifiSession(socket, shortId)
     }
 
-    private suspend fun runSession(socket: Socket, serviceName: String?) {
+    private suspend fun runWifiSession(socket: Socket, shortId: String?) {
         val session = SyncSession(replica, info.groupId, myName = me().name)
-        val result = try {
-            LanTransport.run(socket, session, cipher, lock)
-            when (session.receivedCount) {
-                0 -> "Up to date"
-                1 -> "Got 1 change"
-                else -> "Got ${session.receivedCount} changes"
+        val outcome = runCatching { LanTransport.run(socket, session, cipher, lock) }
+        recordResult(session, shortId, Via.Wifi, outcome.exceptionOrNull())
+    }
+
+    private suspend fun setWifiStatus(text: String) = _state.update { it.copy(wifiStatus = text) }
+
+    // ---- Nearby Connections ------------------------------------------------------------------
+
+    private fun startNearby() {
+        val transport = nearby ?: return
+        _state.update { it.copy(nearbyStatus = "Looking for phones over Bluetooth / Wi-Fi Direct") }
+        transport.start(NearbyTransport.SERVICE_ID, myEndpointName, object : NearbyListener {
+            override fun onEndpointFound(endpointId: String, endpointName: String) {
+                val shortId = shortIdOf(endpointName) ?: return
+                scope.launch {
+                    nearbyEndpoints[endpointId] = shortId
+                    seen(shortId, Via.Nearby)
+                    dialNearby(endpointId, shortId, onlyIfInitiator = true)
+                }
             }
-        } catch (e: Throwable) {
-            e.message ?: "Sync failed"
+
+            override fun onEndpointLost(endpointId: String) {
+                scope.launch { nearbyEndpoints.remove(endpointId) }
+            }
+
+            override fun onConnected(endpointId: String, endpointName: String) {
+                scope.launch { runNearbySession(endpointId, shortIdOf(endpointName)) }
+            }
+
+            override fun onConnectionFailed(endpointId: String, message: String) {
+                scope.launch {
+                    nearbyDialing.remove(endpointId)
+                    nearbyEndpoints[endpointId]?.let { s -> setStatus(s) { it.copy(lastResult = "Nearby: $message") } }
+                }
+            }
+
+            override fun onDisconnected(endpointId: String) {
+                scope.launch {
+                    nearbyDialing.remove(endpointId)
+                    nearbyLinks.remove(endpointId)?.close()
+                }
+            }
+
+            override fun onMessage(endpointId: String, message: String) {
+                scope.launch { nearbyLinks[endpointId]?.deliver(message) }
+            }
+
+            override fun onError(message: String) {
+                scope.launch { _state.update { it.copy(nearbyStatus = message) } }
+            }
+        })
+    }
+
+    private fun dialNearby(endpointId: String, shortId: String, onlyIfInitiator: Boolean) {
+        val transport = nearby ?: return
+        if (!shouldDial(shortId, onlyIfInitiator)) return
+        if (endpointId in nearbyDialing || endpointId in nearbyLinks) return
+        nearbyDialing += endpointId
+        transport.connect(endpointId)
+    }
+
+    private suspend fun runNearbySession(endpointId: String, shortId: String?) {
+        val transport = nearby ?: return
+        if (shortId == null) {
+            transport.disconnect(endpointId) // not one of ours
+            return
         }
-        val key = serviceName
-            ?: status.values.firstOrNull { it.deviceId == session.peerDeviceId }?.serviceName
-            ?: session.peerDeviceId?.let { servicePrefix + it.take(8) }
-            ?: return refresh()
-        setStatus(key) {
+        val dialedByMe = nearbyDialing.remove(endpointId)
+        val link = NearbyLink(transport, endpointId)
+        nearbyLinks[endpointId] = link
+        val session = SyncSession(replica, info.groupId, myName = me().name)
+        val outcome = runCatching { SyncRunner.run(link, session, cipher, lock) }
+        recordResult(session, shortId, Via.Nearby, outcome.exceptionOrNull())
+        if (dialedByMe) {
+            delay(1_500) // let the last payload land before hanging up
+            transport.disconnect(endpointId)
+        }
+        nearbyLinks.remove(endpointId)
+    }
+
+    /** Text messages over a Nearby connection, reassembling chunked payloads. */
+    private class NearbyLink(private val transport: NearbyTransport, private val endpointId: String) : MessageChannel {
+        private val inbox = Channel<String>(Channel.UNLIMITED)
+        private val assembler = Chunks.Assembler()
+
+        fun deliver(piece: String) {
+            assembler.add(piece)?.let { inbox.trySend(it) }
+        }
+
+        fun close() {
+            inbox.close()
+        }
+
+        override suspend fun send(message: String) {
+            Chunks.split(message).forEach { transport.send(endpointId, it) }
+        }
+
+        override suspend fun receive(): String? = inbox.receiveCatching().getOrNull()
+    }
+
+    // ---- peer status ---------------------------------------------------------------------------
+
+    private suspend fun seen(shortId: String, via: Via) {
+        setStatus(shortId) { it.copy(seenVia = it.seenVia + via) }
+    }
+
+    private suspend fun recordResult(session: SyncSession, knownShortId: String?, via: Via, error: Throwable?) {
+        val shortId = knownShortId ?: session.peerDeviceId?.take(8) ?: return refresh()
+        val ok = error == null && session.isFinished && session.error == null
+        val result = when {
+            !ok -> "${via.label}: ${error?.message ?: session.error ?: "sync failed"}"
+            session.receivedCount == 0 -> "Up to date (${via.label})"
+            session.receivedCount == 1 -> "Got 1 change (${via.label})"
+            else -> "Got ${session.receivedCount} changes (${via.label})"
+        }
+        setStatus(shortId) {
             it.copy(
                 deviceId = session.peerDeviceId ?: it.deviceId,
                 name = session.peerName ?: it.name,
-                lastSyncedAtMillis = if (session.isFinished && session.error == null) now() else it.lastSyncedAtMillis,
+                lastSyncedAtMillis = if (ok) now() else it.lastSyncedAtMillis,
                 lastResult = result,
+                seenVia = it.seenVia + via,
             )
         }
     }
 
-    private suspend fun setStatus(serviceName: String, change: (PeerStatus) -> PeerStatus) {
-        val old = status[serviceName] ?: PeerStatus(serviceName, null, null, null, "")
-        status[serviceName] = change(old)
+    private suspend fun setStatus(shortId: String, change: (PeerStatus) -> PeerStatus) {
+        val old = status[shortId] ?: PeerStatus(shortId, null, null, null, "Found", emptySet())
+        status[shortId] = change(old)
         refresh()
     }
-
-    private fun peerShortId(serviceName: String): String =
-        serviceName.removePrefix(servicePrefix).take(8)
 }

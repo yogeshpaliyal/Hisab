@@ -10,6 +10,7 @@ ktor = "3.2.0"
 okio = "3.10.2"
 materialIcons = "1.7.3"
 qrose = "1.0.1"
+playServicesNearby = "19.5.0"
 
 [libraries]
 androidx-activity-compose = { group = "androidx.activity", name = "activity-compose", version.ref = "activityCompose" }
@@ -21,6 +22,7 @@ ktor-network = { group = "io.ktor", name = "ktor-network", version.ref = "ktor" 
 okio = { group = "com.squareup.okio", name = "okio", version.ref = "okio" }
 okio-fakefilesystem = { group = "com.squareup.okio", name = "okio-fakefilesystem", version.ref = "okio" }
 compose-material-icons-core = { group = "org.jetbrains.compose.material", name = "material-icons-core", version.ref = "materialIcons" }
+play-services-nearby = { group = "com.google.android.gms", name = "play-services-nearby", version.ref = "playServicesNearby" }
 qrose = { group = "io.github.alexzhirkevich", name = "qrose", version.ref = "qrose" }
 
 [plugins]

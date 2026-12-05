@@ -16,10 +16,10 @@ All of it is deleted when you uninstall the app or clear its storage. Android cl
 
 ## What leaves your phone
 
-Only one thing: when Hisab is open, it syncs a group's expenses **directly with other phones in that group on the same local network**. Nothing goes to the internet or to any server.
+Only one thing: when a group is open, Hisab syncs that group's expenses **directly with other phones in the group**, over the local Wi-Fi network or, on Android, over Bluetooth / Wi-Fi Direct using Google Play services' Nearby Connections. Nothing goes to the internet or to any server.
 
 - Every sync message is encrypted with the group's key (AES-256-GCM). Other devices on the network can't read it or change it.
-- To find each other, phones announce a service on the local network (mDNS/Bonjour). The announcement contains a short random id for the group and for the phone, and the port to connect to. It contains no names or amounts.
+- To find each other, phones announce themselves on the local network (mDNS/Bonjour) and, on Android, over Bluetooth via Nearby Connections. The announcement contains a short random id for the group and for the phone (and on Wi-Fi, the port to connect to). It contains no names or amounts.
 - Anyone with a group's invite code can join that group and see its expenses. Share the code only with the people in the group.
 
 ## Permissions
@@ -27,6 +27,7 @@ Only one thing: when Hisab is open, it syncs a group's expenses **directly with 
 | Permission | Why |
 | --- | --- |
 | Network, Wi-Fi state, multicast (Android) | Find roommates' phones on the Wi-Fi and sync with them. |
+| Nearby devices / Bluetooth (Android) | Find and connect to roommates' phones directly when you're not on the same Wi-Fi (Nearby Connections). On Android 11 and older this permission is called Location; Hisab never reads your location. |
 | Local Network (iPhone) | The same, on iOS. iOS asks once. |
 
 Hisab has no analytics, ads or crash reporting.

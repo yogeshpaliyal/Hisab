@@ -69,7 +69,7 @@ class HisabApp(private val deps: PlatformDeps) {
 
     fun createGroup(name: String): GroupInfo {
         val me = requireNotNull(_device.value) { "Set your name first" }
-        val info = GroupInfo(randomId(), name.trim().ifEmpty { "Our flat" }, deps.crypto.newKey(), now())
+        val info = GroupInfo(randomId(), name.trim().ifEmpty { "Our flat" }, deps.crypto.generateKey(), now())
         saveGroup(info)
         val store = FileEventStore.open(eventsFile(info.groupId), fs)
         Replica(me.id, store, ::now).createGroup(info.groupId, info.name, me.name)
@@ -96,6 +96,7 @@ class HisabApp(private val deps: PlatformDeps) {
             store = FileEventStore.open(eventsFile(info.groupId), fs),
             cipher = deps.crypto.cipher(info.key),
             discovery = deps.discovery,
+            nearby = deps.nearby,
             now = ::now,
         )
     }

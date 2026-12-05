@@ -27,6 +27,7 @@ fun androidPlatformDeps(context: Context): PlatformDeps {
         defaultName = deviceName,
         crypto = AesGcmCrypto,
         discovery = NsdDiscovery(app),
+        nearby = NearbyConnectionsTransport(app),
     )
 }
 
@@ -34,7 +35,7 @@ fun androidPlatformDeps(context: Context): PlatformDeps {
 object AesGcmCrypto : CryptoProvider {
     private val random = SecureRandom()
 
-    override fun newKey(): String =
+    override fun generateKey(): String =
         Base64.encodeToString(ByteArray(32).also(random::nextBytes), Base64.NO_WRAP)
 
     override fun cipher(keyBase64: String): GroupCipher = object : GroupCipher {
@@ -80,7 +81,9 @@ class NsdDiscovery(context: Context) : PeerDiscovery {
         }
         val l = object : NsdManager.RegistrationListener {
             override fun onServiceRegistered(info: NsdServiceInfo) {}
-            override fun onRegistrationFailed(info: NsdServiceInfo, code: Int) {}
+            override fun onRegistrationFailed(info: NsdServiceInfo, code: Int) {
+                listener?.onError("Wi-Fi: couldn't announce this phone (error $code)")
+            }
             override fun onServiceUnregistered(info: NsdServiceInfo) {}
             override fun onUnregistrationFailed(info: NsdServiceInfo, code: Int) {}
         }
@@ -103,7 +106,9 @@ class NsdDiscovery(context: Context) : PeerDiscovery {
         val l = object : NsdManager.DiscoveryListener {
             override fun onDiscoveryStarted(serviceType: String) {}
             override fun onDiscoveryStopped(serviceType: String) {}
-            override fun onStartDiscoveryFailed(serviceType: String, code: Int) {}
+            override fun onStartDiscoveryFailed(serviceType: String, code: Int) {
+                this@NsdDiscovery.listener?.onError("Wi-Fi: discovery failed to start (error $code)")
+            }
             override fun onStopDiscoveryFailed(serviceType: String, code: Int) {}
             override fun onServiceFound(info: NsdServiceInfo) = enqueueResolve(info)
             override fun onServiceLost(info: NsdServiceInfo) {

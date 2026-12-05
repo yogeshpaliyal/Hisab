@@ -17,7 +17,7 @@ interface GroupCipher {
 
 interface CryptoProvider {
     /** A new random 256-bit key, base64. */
-    fun newKey(): String
+    fun generateKey(): String
     fun cipher(keyBase64: String): GroupCipher
 }
 
@@ -26,6 +26,9 @@ data class Peer(val serviceName: String, val host: String, val port: Int)
 interface PeerListener {
     fun onPeerFound(peer: Peer)
     fun onPeerLost(serviceName: String)
+
+    /** Discovery or advertising failed; shown on the Sync tab. */
+    fun onError(message: String)
 }
 
 /** mDNS / Bonjour (service type [SERVICE_TYPE]); Android NsdManager and iOS NetService interoperate. */
@@ -40,6 +43,37 @@ interface PeerDiscovery {
     }
 }
 
+/**
+ * Google Nearby Connections: finds and connects to phones over Bluetooth, BLE and Wi-Fi
+ * Direct, so roommates can sync without sharing a Wi-Fi network. Carries text messages
+ * of up to ~30 KB each (bigger ones are split by the shared code, see Chunks).
+ */
+interface NearbyTransport {
+    /** Advertise as [endpointName] and discover others with the same [serviceId]. */
+    fun start(serviceId: String, endpointName: String, listener: NearbyListener)
+    fun stop()
+    fun connect(endpointId: String)
+    fun send(endpointId: String, message: String)
+    fun disconnect(endpointId: String)
+
+    companion object {
+        /** Same for debug and release builds so they can sync with each other. */
+        const val SERVICE_ID = "com.yogeshpaliyal.hisab.sync"
+    }
+}
+
+interface NearbyListener {
+    fun onEndpointFound(endpointId: String, endpointName: String)
+    fun onEndpointLost(endpointId: String)
+
+    /** Connection is up on both sides; messages can flow. */
+    fun onConnected(endpointId: String, endpointName: String)
+    fun onConnectionFailed(endpointId: String, message: String)
+    fun onDisconnected(endpointId: String)
+    fun onMessage(endpointId: String, message: String)
+    fun onError(message: String)
+}
+
 class PlatformDeps(
     /** App-private folder where Hisab keeps its files. */
     val dataDir: String,
@@ -47,4 +81,6 @@ class PlatformDeps(
     val defaultName: String,
     val crypto: CryptoProvider,
     val discovery: PeerDiscovery,
+    /** Null where Nearby Connections isn't available (iOS for now). */
+    val nearby: NearbyTransport?,
 )

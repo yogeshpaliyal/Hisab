@@ -11,7 +11,9 @@ struct ComposeView: UIViewControllerRepresentable {
             dataDir: dir.path,
             defaultName: UIDevice.current.name,
             crypto: CryptoKitProvider(),
-            discovery: BonjourDiscovery()
+            discovery: BonjourDiscovery(),
+            // Google Nearby Connections has an iOS SDK too; wiring it up is a later step.
+            nearby: nil
         )
         return MainViewControllerKt.MainViewController(deps: deps)
     }

@@ -88,6 +88,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, onBack: () -> Unit) 
         onDispose { controller.stopSync() }
     }
     PlatformBackHandler(onBack = onBack)
+    val nearbyPermission = rememberNearbyPermission(onGranted = { controller.restartNearby() })
 
     Scaffold(
         topBar = {
@@ -121,7 +122,7 @@ fun GroupScreen(app: HisabApp, controller: GroupController, onBack: () -> Unit) 
                         controller.recordPayment(from, to, amount)?.let { snackbar.showSnackbar(it) }
                     }
                 }
-                GroupTab.Sync -> SyncTab(state, now, controller)
+                GroupTab.Sync -> SyncTab(state, now, controller, nearbyPermission)
             }
         }
     }
@@ -236,7 +237,7 @@ private fun BalancesTab(state: GroupUiState, now: Long, onRecordPayment: (String
 }
 
 @Composable
-private fun SyncTab(state: GroupUiState, now: Long, controller: GroupController) {
+private fun SyncTab(state: GroupUiState, now: Long, controller: GroupController, nearbyPermission: NearbyPermissionState) {
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
     LazyColumn(
@@ -268,9 +269,9 @@ private fun SyncTab(state: GroupUiState, now: Long, controller: GroupController)
         item {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Sync on this Wi-Fi", style = MaterialTheme.typography.titleMedium)
+                    Text("Sync with roommates", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Phones in this group sync whenever the app is open on the same network. Changes also pass along: if Asha syncs with Bala and Bala later syncs with you, you get Asha's changes.",
+                        "While this group is open, Hisab finds phones in the group on the same Wi-Fi, or nearby over Bluetooth, and swaps changes. Changes also pass along: if Asha syncs with Bala and Bala later syncs with you, you get Asha's changes.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -278,14 +279,27 @@ private fun SyncTab(state: GroupUiState, now: Long, controller: GroupController)
                 Switch(checked = state.syncOn, onCheckedChange = { if (it) controller.startSync() else controller.stopSync() })
             }
         }
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Wi-Fi: ${state.wifiStatus}", style = MaterialTheme.typography.bodySmall)
+                    Text("Nearby: ${state.nearbyStatus}", style = MaterialTheme.typography.bodySmall)
+                    if (!nearbyPermission.granted) {
+                        TextButton(onClick = nearbyPermission.request) { Text("Allow nearby devices") }
+                    }
+                }
+            }
+        }
         item { Button(onClick = { controller.syncNow() }, modifier = Modifier.fillMaxWidth()) { Text("Sync now") } }
         if (state.peers.isEmpty()) item {
-            EmptyHint(if (state.syncOn) "Looking for roommates' phones on this Wi-Fi…" else "Sync is off")
+            EmptyHint(if (state.syncOn) "Looking for roommates' phones… Keep Hisab open on their phones too, with this group showing." else "Sync is off")
         }
-        items(state.peers, key = { it.serviceName }) { p ->
+        items(state.peers, key = { it.shortId }) { p ->
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp)) {
+                    val via = p.seenVia.joinToString(" + ") { it.label }.ifEmpty { "not seen yet" }
                     Text(p.name ?: "A phone in this group", style = MaterialTheme.typography.bodyLarge)
+                    Text("Seen via $via", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val last = p.lastSyncedAtMillis?.let { "Last synced ${timeAgo(it, now)}" } ?: "Not synced yet"
                     Text("$last · ${p.lastResult}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }

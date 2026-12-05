@@ -17,6 +17,7 @@ final class BonjourDiscovery: NSObject, PeerDiscovery, NetServiceBrowserDelegate
         DispatchQueue.main.async {
             self.published?.stop()
             let service = NetService(domain: "local.", type: self.type, name: serviceName, port: port)
+            service.delegate = self
             service.publish()
             self.published = service
         }
@@ -64,7 +65,16 @@ final class BonjourDiscovery: NSObject, PeerDiscovery, NetServiceBrowserDelegate
         listener?.onPeerLost(serviceName: service.name)
     }
 
+    func netServiceBrowser(_ browser: NetServiceBrowser, didNotSearch errorDict: [String: NSNumber]) {
+        listener?.onError(message: "Wi-Fi: Bonjour search failed (\(errorDict)). Allow Local Network for Hisab in Settings.")
+    }
+
     // MARK: NetServiceDelegate
+
+    func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
+        guard sender === published else { return }
+        listener?.onError(message: "Wi-Fi: couldn't announce this phone (\(errorDict))")
+    }
 
     func netServiceDidResolveAddress(_ sender: NetService) {
         defer { resolving.removeAll { $0 === sender } }

@@ -9,7 +9,10 @@ Android and iPhone, built with Kotlin Multiplatform and Compose Multiplatform.
 - **Groups** for a flat, a trip or anything shared. Invite roommates with a QR code or invite code.
 - **Expenses** split equally, by exact amounts, by percentage or by shares. All amounts are kept in whole paise, so totals always add up.
 - **Balances and settle-up**: who owes whom, and the fewest payments that clear everything. Tap *Mark paid* once the money moves.
-- **Offline-first sync**: phones in the same group find each other on the Wi-Fi (mDNS/Bonjour) and swap changes when the app is open. Android and iPhone sync with each other.
+- **Offline-first sync**, two ways at once while a group is open:
+  - **Wi-Fi**: phones on the same network find each other (mDNS/Bonjour) and sync over TCP. Works between Android and iPhone.
+  - **Nearby** (Android): Google Nearby Connections over Bluetooth and Wi-Fi Direct, so phones sync even with no shared Wi-Fi, or on a router that hides devices from each other.
+  The Sync tab shows the status of both, and which way each roommate's phone was seen.
 
 ## How sync works
 
@@ -32,11 +35,11 @@ The protocol and all the money logic live in `shared/` and are covered by tests 
 ```
 shared/          Kotlin Multiplatform library, used by both apps
   core/          events, hybrid clock, splits, ledger (balances), settle-up, Replica
-  sync/          sync protocol (SyncSession), wire format and invites, TCP transport (ktor-network)
+  sync/          sync protocol (SyncSession, SyncRunner), wire format and invites, TCP transport (ktor-network), message chunking for Nearby
   storage/       append-only JSON-lines event log per group (okio)
   app/           HisabApp (groups, identity) and GroupController (state + sync loop)
-  platform/      interfaces each OS implements: discovery, crypto
-composeApp/      Compose Multiplatform UI (common), Android entry point, NSD and AES-GCM for Android
+  platform/      interfaces each OS implements: discovery, Nearby, crypto
+composeApp/      Compose Multiplatform UI (common), Android entry point, NSD, Nearby Connections and AES-GCM for Android
 iosApp/          SwiftUI host, Bonjour discovery and CryptoKit for iOS, XcodeGen project spec
 ```
 
@@ -58,6 +61,8 @@ cd iosApp && xcodegen && open iosApp.xcodeproj
 
 Pick your team under *Signing & Capabilities* and run. The Kotlin framework is built automatically by a build phase. Syncing needs two real devices on the same Wi-Fi; on first launch iOS asks for Local Network access.
 
+On Android, opening a group asks for the *Nearby devices* (Bluetooth) permission used by Nearby sync. Emulators can't test either kind of sync; use two phones.
+
 ## Releases
 
 Same setup as [Halo](https://github.com/yogeshpaliyal/Halo):
@@ -72,7 +77,7 @@ Release signing needs these repository secrets: `HISAB_KEYSTORE_BASE64`, `HISAB_
 ## Roadmap
 
 - Scan the invite QR with the camera (today: copy and paste the code)
-- Google Nearby Connections, to sync with no Wi-Fi router
+- Nearby Connections on iOS too (Google ships an iOS SDK), so iPhones can sync without Wi-Fi
 - Keep the group key in the Android Keystore and iOS Keychain
 - UPI "Pay" button on settle-up suggestions
 - Categories, monthly summary, CSV export
