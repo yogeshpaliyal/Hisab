@@ -29,7 +29,7 @@ private const val REPO_URL = "https://github.com/yogeshpaliyal/Hisab"
 /** Settings: your name, background sync, updates, importing a shared file, and about. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(app: HisabApp, updater: AppUpdater?, onBack: () -> Unit) {
+fun SettingsScreen(app: HisabApp, updater: AppUpdater?, onBack: () -> Unit, onHowItWorks: () -> Unit = {}) {
     val me by app.device.collectAsState()
     val background by app.backgroundSync.collectAsState()
     val updateState = updater?.state?.collectAsState()?.value
@@ -141,12 +141,17 @@ fun SettingsScreen(app: HisabApp, updater: AppUpdater?, onBack: () -> Unit) {
 
             item { SectionTitle("About") }
             item {
-                GroupedRow(0, 2, onClick = { uri.openUri("$REPO_URL/blob/main/PRIVACY.md") }) {
+                GroupedRow(0, 3, onClick = onHowItWorks) {
+                    TwoLines("How Hisab works", "The four-page intro, with pictures.")
+                }
+            }
+            item {
+                GroupedRow(1, 3, onClick = { uri.openUri("$REPO_URL/blob/main/PRIVACY.md") }) {
                     TwoLines("Privacy", "No account, no server, no analytics. Read the policy.")
                 }
             }
             item {
-                GroupedRow(1, 2, onClick = { uri.openUri(REPO_URL) }) {
+                GroupedRow(2, 3, onClick = { uri.openUri(REPO_URL) }) {
                     TwoLines("Source code", "Hisab is open source on GitHub.")
                 }
             }

@@ -80,6 +80,9 @@ private fun HisabScreens(app: HisabApp) {
     // Reopen the last group on launch; the back arrow still leads to the list of groups.
     var openGroupId by remember { mutableStateOf(app.lastOpenedGroupId) }
     var settingsOpen by remember { mutableStateOf(false) }
+    // First launch shows how Hisab works before asking for a name; Settings can show it again.
+    var introSeen by remember { mutableStateOf(false) }
+    var introAgain by remember { mutableStateOf(false) }
     val groups by app.groups.collectAsState()
     val open = groups.firstOrNull { it.groupId == openGroupId }
     LaunchedEffect(open?.groupId) { open?.let { app.setLastOpened(it.groupId) } }
@@ -92,6 +95,8 @@ private fun HisabScreens(app: HisabApp) {
     LaunchedEffect(device != null) { if (device != null) app.resumeSync() }
 
     val screen = when {
+        device == null && !introSeen -> "intro"
+        introAgain -> "intro-again"
         device == null -> "name"
         settingsOpen -> "settings"
         open != null -> "group:${open.groupId}"
@@ -103,8 +108,10 @@ private fun HisabScreens(app: HisabApp) {
         label = "screen",
     ) { target ->
         when {
+            target == "intro" -> IntroScreen("Get started") { introSeen = true }
+            target == "intro-again" -> IntroScreen("Done") { introAgain = false }
             target == "name" -> NameScreen(app.defaultName) { app.setMyName(it) }
-            target == "settings" -> SettingsScreen(app, updater, onBack = { settingsOpen = false })
+            target == "settings" -> SettingsScreen(app, updater, onBack = { settingsOpen = false }, onHowItWorks = { introAgain = true })
             target.startsWith("group:") -> {
                 val g = groups.firstOrNull { "group:${it.groupId}" == target }
                 if (g != null) GroupScreen(app, app.controller(g), updater, onSettings = { settingsOpen = true }, onBack = { openGroupId = null })

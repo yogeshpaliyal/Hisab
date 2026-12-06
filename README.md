@@ -34,6 +34,19 @@ Made for groups that are together in person:
 - **Couples**: who paid for what, without a spreadsheet
 - **Office lunch groups, families, clubs**: anything you split often
 
+## How it works
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/intro/book.svg" alt="A phone with the group's expenses, the Hisab logo and three people around it"><br><b>One account book for your group</b><br>Flatmates, a trip, a hostel room or a couple: add what you spend together, and Hisab works out who owes whom.</td>
+    <td width="50%"><img src="docs/intro/nearby.svg" alt="Two phones side by side with a Wi-Fi signal between them and the same new expense on both"><br><b>Phones update each other</b><br>On the same Wi-Fi or near each other, phones swap new expenses by themselves. No internet, no sign-up.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/intro/relay.svg" alt="Three phones in a row passing the same new expense along, each with its owner below"><br><b>Changes pass along</b><br>Missed someone today? Their expenses reach you through whoever they met. Or send an update on WhatsApp.</td>
+    <td width="50%"><img src="docs/intro/settle.svg" alt="One person paying another with an arrow and the Hisab coin between them, and a check mark"><br><b>Settle up simply</b><br>See the fewest payments that clear everything. Free, no limits, and your records stay on your phones.</td>
+  </tr>
+</table>
+
 ## Features
 
 - **Split any way**: equally, exact amounts, percentages or shares
