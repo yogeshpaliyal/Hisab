@@ -25,7 +25,7 @@ data class GroupInvite(
 class InviteCodec(
     private val prefix: String,
     val LINK_BASE: String,
-    val APP_LINK_prefix: String,
+    val APP_LINK_PREFIX: String,
     private val namespace: String,
 ) {
     private val COMPACT_V2: Byte = 2
@@ -75,7 +75,7 @@ class InviteCodec(
     fun decode(text: String): GroupInvite? {
         val t = text.trim()
         val body = when {
-            t.startsWith(APP_LINK_prefix) -> t.removePrefix(APP_LINK_prefix)
+            t.startsWith(APP_LINK_PREFIX) -> t.removePrefix(APP_LINK_PREFIX)
             t.startsWith("http") && t.contains("#") -> t.substringAfter("#")
             else -> t.removePrefix(prefix)
         }.trim().trimEnd('/')

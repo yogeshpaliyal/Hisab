@@ -18,7 +18,7 @@ import com.yogeshpaliyal.mela.NearbyTransport
 import com.yogeshpaliyal.mela.Peer
 import com.yogeshpaliyal.mela.PeerDiscovery
 import com.yogeshpaliyal.mela.PeerListener
-import com.yogeshpaliyal.hisab.storage.FileEventStore
+import com.yogeshpaliyal.hisab.core.EventStore
 import com.yogeshpaliyal.mela.Chunks
 import com.yogeshpaliyal.hisab.sync.GroupInvite
 import com.yogeshpaliyal.hisab.sync.Invites
@@ -117,7 +117,7 @@ class GroupController internal constructor(
     private val installId: String,
     val info: GroupInfo,
     private val me: () -> DeviceIdentity,
-    store: FileEventStore,
+    store: EventStore,
     private val cipher: GroupCipher,
     private val discovery: PeerDiscovery,
     private val nearby: NearbyTransport?,
