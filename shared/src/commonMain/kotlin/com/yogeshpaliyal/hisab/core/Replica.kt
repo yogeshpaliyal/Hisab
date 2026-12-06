@@ -1,10 +1,8 @@
 package com.yogeshpaliyal.hisab.core
 
-import kotlin.uuid.ExperimentalUuidApi
-import kotlin.uuid.Uuid
+import com.yogeshpaliyal.mela.EventLog
 
-@OptIn(ExperimentalUuidApi::class)
-fun randomId(): String = Uuid.random().toString()
+fun randomId(): String = com.yogeshpaliyal.mela.randomId()
 
 /**
  * This device's copy of one group. All local changes go through here so they get a proper
@@ -26,7 +24,8 @@ class Replica(
     /** The person's own identity secret, only when [memberId] is this person's own id (proves restores). */
     var secret: String? = null,
 ) {
-    private val clock = HlcClock(deviceId, now, store.all().maxOfOrNull { it.hlc })
+    /** Mela's log underneath: numbering, clocks and merging. */
+    val log = EventLog(deviceId, store, now, newId, memberId)
 
     fun state(): LedgerState = Ledger.project(store.all())
 
@@ -182,11 +181,7 @@ class Replica(
     fun receive(events: List<Envelope>): Int = receiveAll(events).size
 
     /** Applies events from a peer. Returns the ones that were new. */
-    fun receiveAll(events: List<Envelope>): List<Envelope> {
-        val accepted = store.append(events)
-        accepted.forEach { clock.receive(it.hlc) }
-        return accepted
-    }
+    fun receiveAll(events: List<Envelope>): List<Envelope> = log.receiveAll(events)
 
     private fun emit(payload: Payload): Envelope {
         // Writing before this device may would just be ignored by every phone.
@@ -197,9 +192,7 @@ class Replica(
     }
 
     private fun emitUnchecked(payload: Payload): Envelope {
-        val seq = (store.versionVector()[deviceId] ?: 0L) + 1
-        val envelope = Envelope(newId(), deviceId, seq, clock.tick(), payload, member = memberId.takeIf { it != deviceId })
-        check(store.append(listOf(envelope)).size == 1) { "Local event rejected" }
-        return envelope
+        log.memberId = memberId
+        return log.write(payload)
     }
 }

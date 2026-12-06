@@ -1,4 +1,4 @@
-package com.yogeshpaliyal.hisab.core
+package com.yogeshpaliyal.mela
 
 /** SHA-256 (FIPS 180-4), small and dependency-free, for deriving a group's id and key from its invite secret. */
 object Sha256 {

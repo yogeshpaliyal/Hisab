@@ -12,8 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
-import com.yogeshpaliyal.hisab.hasNearbyPermissions
-import com.yogeshpaliyal.hisab.nearbyPermissions
+import com.yogeshpaliyal.mela.android.hasNearbyPermissions
+import com.yogeshpaliyal.mela.android.nearbyPermissions
 
 @Composable
 actual fun rememberNearbyPermission(onGranted: () -> Unit): NearbyPermissionState {

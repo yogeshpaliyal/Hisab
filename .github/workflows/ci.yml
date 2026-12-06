@@ -26,7 +26,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
 
       - name: Shared tests (sync, splits, balances, settle-up)
-        run: ./gradlew --no-configuration-cache :shared:jvmTest
+        run: ./gradlew --no-configuration-cache :mela:jvmTest :shared:jvmTest
 
       - name: Build debug APK
         run: ./gradlew --no-configuration-cache :composeApp:assembleDebug

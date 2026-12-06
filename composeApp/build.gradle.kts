@@ -24,6 +24,7 @@ kotlin {
             baseName = "ComposeApp"
             isStatic = true
             export(project(":shared"))
+            export(project(":mela"))
         }
     }
 
@@ -34,6 +35,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             api(project(":shared"))
+            api(project(":mela"))
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.material3)

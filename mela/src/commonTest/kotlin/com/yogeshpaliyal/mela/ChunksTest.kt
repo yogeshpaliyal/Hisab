@@ -1,6 +1,5 @@
-package com.yogeshpaliyal.hisab.core
+package com.yogeshpaliyal.mela
 
-import com.yogeshpaliyal.hisab.sync.Chunks
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue

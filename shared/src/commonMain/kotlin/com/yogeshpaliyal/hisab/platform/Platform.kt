@@ -1,77 +1,21 @@
 package com.yogeshpaliyal.hisab.platform
 
-/**
- * Things only the OS can do. Android implements these in Kotlin (composeApp/androidMain);
- * iOS implements them in Swift (iosApp/) and passes them in, which keeps the iOS side on
- * Apple's own APIs (CryptoKit, Bonjour) without Kotlin/Native interop code.
- */
-
-/** Encrypts sync traffic with the group's shared key (AES-256-GCM on both platforms). */
-interface GroupCipher {
-    /** Returns base64 of nonce + ciphertext + tag. */
-    fun seal(plain: String): String
-
-    /** Returns null if the data wasn't sealed with this key or was tampered with. */
-    fun open(sealed: String): String?
-}
-
-interface CryptoProvider {
-    /** A new random 256-bit key, base64. */
-    fun generateKey(): String
-    fun cipher(keyBase64: String): GroupCipher
-}
-
-data class Peer(val serviceName: String, val host: String, val port: Int)
-
-interface PeerListener {
-    fun onPeerFound(peer: Peer)
-    fun onPeerLost(serviceName: String)
-
-    /** Discovery or advertising failed; shown on the Sync tab. */
-    fun onError(message: String)
-}
-
-/** mDNS / Bonjour (service type [SERVICE_TYPE]); Android NsdManager and iOS NetService interoperate. */
-interface PeerDiscovery {
-    fun advertise(serviceName: String, port: Int)
-    fun stopAdvertising()
-    fun browse(listener: PeerListener)
-    fun stopBrowsing()
-
-    companion object {
-        const val SERVICE_TYPE = "_hisab._tcp"
-    }
-}
+import com.yogeshpaliyal.mela.CryptoProvider
+import com.yogeshpaliyal.mela.NearbyTransport
+import com.yogeshpaliyal.mela.PeerDiscovery
 
 /**
- * Google Nearby Connections: finds and connects to phones over Bluetooth, BLE and Wi-Fi
- * Direct, so roommates can sync without sharing a Wi-Fi network. Carries text messages
- * of up to ~30 KB each (bigger ones are split by the shared code, see Chunks).
+ * Things only the OS can do. Sync parts (crypto, discovery, Nearby) are Mela's interfaces:
+ * Android uses Mela's own versions; iOS implements them in Swift (iosApp/) and passes them in.
  */
-interface NearbyTransport {
-    /** Advertise as [endpointName] and discover others with the same [serviceId]. */
-    fun start(serviceId: String, endpointName: String, listener: NearbyListener)
-    fun stop()
-    fun connect(endpointId: String)
-    fun send(endpointId: String, message: String)
-    fun disconnect(endpointId: String)
 
-    companion object {
-        /** Same for debug and release builds so they can sync with each other. */
-        const val SERVICE_ID = "com.yogeshpaliyal.hisab.sync"
-    }
-}
+/** Hisab's names on the network (same for debug and release builds so they sync together). */
+object HisabSync {
+    /** mDNS / Bonjour service type; iOS lists it in Info.plist (NSBonjourServices). */
+    const val SERVICE_TYPE = "_hisab._tcp"
 
-interface NearbyListener {
-    fun onEndpointFound(endpointId: String, endpointName: String)
-    fun onEndpointLost(endpointId: String)
-
-    /** Connection is up on both sides; messages can flow. */
-    fun onConnected(endpointId: String, endpointName: String)
-    fun onConnectionFailed(endpointId: String, message: String)
-    fun onDisconnected(endpointId: String)
-    fun onMessage(endpointId: String, message: String)
-    fun onError(message: String)
+    /** Google Nearby Connections service id. */
+    const val SERVICE_ID = "com.yogeshpaliyal.hisab.sync"
 }
 
 /**

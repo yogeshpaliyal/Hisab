@@ -1,6 +1,5 @@
-package com.yogeshpaliyal.hisab.sync
+package com.yogeshpaliyal.mela
 
-import com.yogeshpaliyal.hisab.platform.GroupCipher
 import io.ktor.network.selector.SelectorManager
 import io.ktor.network.sockets.InetSocketAddress
 import io.ktor.network.sockets.ServerSocket
@@ -32,7 +31,7 @@ object LanTransport {
         withTimeout(10_000) { aSocket(selector).tcp().connect(host, port) }
 
     /** Runs one full [SyncSession] over [socket] and closes it. [lock] guards the replica. */
-    suspend fun run(socket: Socket, session: SyncSession, cipher: GroupCipher, lock: Mutex) {
+    suspend fun run(socket: Socket, session: SyncSession<*>, cipher: GroupCipher, lock: Mutex) {
         try {
             val input = socket.openReadChannel()
             val output = socket.openWriteChannel(autoFlush = true)

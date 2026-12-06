@@ -1,4 +1,4 @@
-package com.yogeshpaliyal.hisab.core
+package com.yogeshpaliyal.mela
 
 import kotlinx.serialization.Serializable
 

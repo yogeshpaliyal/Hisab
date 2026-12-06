@@ -35,7 +35,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
 
       - name: Shared tests on the iOS simulator
-        run: ./gradlew --no-configuration-cache :shared:iosSimulatorArm64Test
+        run: ./gradlew --no-configuration-cache :mela:iosSimulatorArm64Test :shared:iosSimulatorArm64Test
 
       - name: Generate Xcode project
         run: |

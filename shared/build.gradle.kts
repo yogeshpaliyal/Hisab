@@ -27,6 +27,8 @@ kotlin {
 
     sourceSets {
         commonMain.dependencies {
+            // The sync engine (event log, sync protocol, transports, invites, device approval).
+            api(project(":mela"))
             implementation(libs.kotlinx.coroutines.core)
             api(libs.kotlinx.serialization.json)
             api(libs.ktor.network)

@@ -94,7 +94,7 @@ data class LedgerState(
     val proven: Set<String> = emptySet(),
     /** Added without the app and not taken over by a device yet. */
     val unclaimedGuests: Set<String> = emptySet(),
-    val approvals: Map<String, Payload.DeviceApproved> = emptyMap(),
+    val approvals: Map<String, com.yogeshpaliyal.mela.Approval> = emptyMap(),
     val removedDevices: Set<String> = emptySet(),
 ) {
     /** Whether [installId] may write as [id] right now (mirrors [Devices.authorize]). */

@@ -1,5 +1,6 @@
 package com.yogeshpaliyal.hisab.app
 
+import com.yogeshpaliyal.hisab.platform.HisabSync
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.int
@@ -11,23 +12,24 @@ import com.yogeshpaliyal.hisab.core.Devices
 import com.yogeshpaliyal.hisab.core.Paise
 import com.yogeshpaliyal.hisab.core.Replica
 import com.yogeshpaliyal.hisab.platform.ChangeNotifier
-import com.yogeshpaliyal.hisab.platform.GroupCipher
-import com.yogeshpaliyal.hisab.platform.NearbyListener
-import com.yogeshpaliyal.hisab.platform.NearbyTransport
-import com.yogeshpaliyal.hisab.platform.Peer
-import com.yogeshpaliyal.hisab.platform.PeerDiscovery
-import com.yogeshpaliyal.hisab.platform.PeerListener
+import com.yogeshpaliyal.mela.GroupCipher
+import com.yogeshpaliyal.mela.NearbyListener
+import com.yogeshpaliyal.mela.NearbyTransport
+import com.yogeshpaliyal.mela.Peer
+import com.yogeshpaliyal.mela.PeerDiscovery
+import com.yogeshpaliyal.mela.PeerListener
 import com.yogeshpaliyal.hisab.storage.FileEventStore
-import com.yogeshpaliyal.hisab.sync.Chunks
+import com.yogeshpaliyal.mela.Chunks
 import com.yogeshpaliyal.hisab.sync.GroupInvite
 import com.yogeshpaliyal.hisab.sync.Invites
-import com.yogeshpaliyal.hisab.sync.LanSyncServer
-import com.yogeshpaliyal.hisab.sync.LanTransport
-import com.yogeshpaliyal.hisab.sync.MessageChannel
+import com.yogeshpaliyal.mela.LanSyncServer
+import com.yogeshpaliyal.mela.LanTransport
+import com.yogeshpaliyal.mela.MessageChannel
 import com.yogeshpaliyal.hisab.sync.PROTOCOL_VERSION
 import com.yogeshpaliyal.hisab.sync.SyncBundle
 import com.yogeshpaliyal.hisab.sync.SyncBundles
-import com.yogeshpaliyal.hisab.sync.SyncRunner
+import com.yogeshpaliyal.hisab.sync.SyncBundleSerializer
+import com.yogeshpaliyal.mela.SyncRunner
 import com.yogeshpaliyal.hisab.sync.SyncSession
 import com.yogeshpaliyal.hisab.sync.Wire
 import io.ktor.network.sockets.Socket
@@ -211,7 +213,7 @@ class GroupController internal constructor(
     suspend fun exportBundle(): String = withContext(dispatcher) {
         val events = lock.withLock { replica.store.all() }
         val bundle = SyncBundle(info.groupId, me().id, me().name, now(), events, protocol = PROTOCOL_VERSION)
-        SyncBundles.encode(info.groupId, cipher.seal(Wire.json.encodeToString(SyncBundle.serializer(), bundle)))
+        SyncBundles.encode(info.groupId, cipher.seal(Wire.json.encodeToString(SyncBundleSerializer, bundle)))
     }
 
     /** A file name like "Hisab-Flat-302-Asha.hisab". */
@@ -224,7 +226,7 @@ class GroupController internal constructor(
     internal suspend fun importSealed(sealed: String): Result<ImportResult> = withContext(dispatcher) {
         val plain = cipher.open(sealed)
             ?: return@withContext Result.failure(IllegalArgumentException("This file is for this group but couldn't be opened. Was it changed?"))
-        val bundle = runCatching { Wire.json.decodeFromString(SyncBundle.serializer(), plain) }.getOrElse {
+        val bundle = runCatching { Wire.json.decodeFromString(SyncBundleSerializer, plain) }.getOrElse {
             // Most likely it has kinds of changes this version doesn't know yet.
             val theirs = runCatching { Wire.json.parseToJsonElement(plain).jsonObject["protocol"]?.jsonPrimitive?.int }.getOrNull()
             onNewerVersion(maxOf(theirs ?: 0, PROTOCOL_VERSION + 1))
@@ -484,7 +486,7 @@ class GroupController internal constructor(
         val transport = nearby ?: return
         nearbyFailed = false
         _state.update { it.copy(nearbyStatus = "Looking for phones over Bluetooth / Wi-Fi Direct") }
-        transport.start(NearbyTransport.SERVICE_ID, myEndpointName, object : NearbyListener {
+        transport.start(HisabSync.SERVICE_ID, myEndpointName, object : NearbyListener {
             override fun onEndpointFound(endpointId: String, endpointName: String) {
                 val shortId = shortIdOf(endpointName) ?: return
                 scope.launch {

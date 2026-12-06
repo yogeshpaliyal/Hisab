@@ -1,4 +1,4 @@
-package com.yogeshpaliyal.hisab
+package com.yogeshpaliyal.mela.android
 
 import android.Manifest
 import android.content.Context
@@ -16,13 +16,13 @@ import com.google.android.gms.nearby.connection.Payload
 import com.google.android.gms.nearby.connection.PayloadCallback
 import com.google.android.gms.nearby.connection.PayloadTransferUpdate
 import com.google.android.gms.nearby.connection.Strategy
-import com.yogeshpaliyal.hisab.platform.NearbyListener
-import com.yogeshpaliyal.hisab.platform.NearbyTransport
+import com.yogeshpaliyal.mela.NearbyListener
+import com.yogeshpaliyal.mela.NearbyTransport
 
 /**
  * Runtime permissions Nearby Connections needs on this Android version. play-services-nearby
  * 19.3 also checks location on Android 12+ (it fails with MISSING_PERMISSION_ACCESS_COARSE_LOCATION
- * otherwise), so location is asked for everywhere. Hisab never reads the location itself.
+ * otherwise), so location is asked for everywhere. Mela never reads the location itself.
  */
 fun nearbyPermissions(): List<String> = when {
     Build.VERSION.SDK_INT >= 33 -> listOf(

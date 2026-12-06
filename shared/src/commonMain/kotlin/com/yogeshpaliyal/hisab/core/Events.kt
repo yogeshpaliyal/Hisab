@@ -1,33 +1,17 @@
 package com.yogeshpaliyal.hisab.core
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
-/**
- * One immutable entry in a group's log. Events are never changed or removed;
- * edits and deletes are new events.
- *
- * (author, seq) is unique and gap-free per author: an install's events are numbered 1, 2, 3…
- * The author is the install, not the person: a phone restored from a backup gets a new
- * author id (while keeping the person's member id), so it can never reuse a number that
- * the old phone already gave out after the backup was taken.
- * That is what makes the version vector ("I have A up to 5, B up to 2") enough to know
- * exactly which events a peer is missing.
- */
-@Serializable
-data class Envelope(
-    val id: String,
-    /** The install that wrote it; numbers its events 1, 2, 3… */
-    val author: String,
-    val seq: Long,
-    val hlc: Hlc,
-    val payload: Payload,
-    /** The person (member id) it's from, when that differs from [author] (e.g. after a restore). */
-    val member: String? = null,
-) {
-    /** Who made this change, as a group member. */
-    val by: String get() = member ?: author
-}
+/** One entry in a group's log, carrying a Hisab [Payload] (see Mela's Envelope). */
+typealias Envelope = com.yogeshpaliyal.mela.Envelope<Payload>
+
+/** How a Hisab log line / sync event is written: Mela's envelope around a [Payload]. */
+val EnvelopeSerializer: KSerializer<Envelope> = com.yogeshpaliyal.mela.Envelope.serializer(Payload.serializer())
+
+typealias Hlc = com.yogeshpaliyal.mela.Hlc
+typealias HlcClock = com.yogeshpaliyal.mela.HlcClock
 
 @Serializable
 sealed interface Payload {

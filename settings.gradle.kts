@@ -21,5 +21,6 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Hisab"
+include(":mela")
 include(":shared")
 include(":composeApp")

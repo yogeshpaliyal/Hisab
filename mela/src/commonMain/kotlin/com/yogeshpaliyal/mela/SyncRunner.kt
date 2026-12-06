@@ -1,6 +1,5 @@
-package com.yogeshpaliyal.hisab.sync
+package com.yogeshpaliyal.mela
 
-import com.yogeshpaliyal.hisab.platform.GroupCipher
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
@@ -19,13 +18,13 @@ interface MessageChannel {
 object SyncRunner {
     suspend fun run(
         channel: MessageChannel,
-        session: SyncSession,
+        session: SyncSession<*>,
         cipher: GroupCipher,
         lock: Mutex,
         timeoutMs: Long = 30_000,
     ) {
         suspend fun send(message: SyncMessage) {
-            channel.send(cipher.seal(Wire.json.encodeToString(SyncMessage.serializer(), message)))
+            channel.send(cipher.seal(MelaJson.json.encodeToString(SyncMessage.serializer(), message)))
         }
 
         withTimeout(timeoutMs) {
@@ -34,7 +33,7 @@ object SyncRunner {
                 val sealed = channel.receive() ?: throw SyncException("Connection closed early")
                 val plain = cipher.open(sealed)
                     ?: throw SyncException("Couldn't decrypt. Is the other phone in this group?")
-                val message = Wire.json.decodeFromString(SyncMessage.serializer(), plain)
+                val message = MelaJson.json.decodeFromString(SyncMessage.serializer(), plain)
                 val replies = lock.withLock { session.onMessage(message) }
                 replies.forEach { send(it) }
             }

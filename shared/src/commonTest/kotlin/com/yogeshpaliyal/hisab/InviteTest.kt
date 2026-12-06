@@ -1,6 +1,6 @@
 package com.yogeshpaliyal.hisab
 
-import com.yogeshpaliyal.hisab.core.Sha256
+import com.yogeshpaliyal.mela.Sha256
 import com.yogeshpaliyal.hisab.sync.GroupInvite
 import com.yogeshpaliyal.hisab.sync.Invites
 import kotlin.io.encoding.Base64
