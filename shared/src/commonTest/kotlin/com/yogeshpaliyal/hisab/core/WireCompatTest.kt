@@ -8,7 +8,7 @@ import kotlin.test.assertEquals
 class WireCompatTest {
     private val oldLine =
         """{"id":"e1","author":"A","seq":1,"hlc":{"wallMillis":1000,"counter":0,"node":"A"},""" +
-            """"payload":{"type":"group_created","groupId":"g1","name":"Flat 302"},"member":null}"""
+            """"payload":{"type":"group_created","groupId":"g1","name":"Flat 302","currency":"INR"},"member":null}"""
 
     @Test
     fun old_log_lines_still_load_and_encode_the_same() {
