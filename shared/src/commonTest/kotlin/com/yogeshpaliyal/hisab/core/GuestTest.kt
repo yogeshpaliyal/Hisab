@@ -1,7 +1,7 @@
 package com.yogeshpaliyal.hisab.core
 
 import com.yogeshpaliyal.hisab.sync.PROTOCOL_VERSION
-import com.yogeshpaliyal.hisab.sync.SyncMessage
+import com.yogeshpaliyal.mela.SyncMessage
 import com.yogeshpaliyal.hisab.sync.SyncSession
 import kotlin.test.Test
 import kotlin.test.assertEquals
